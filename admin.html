@@ -38,7 +38,11 @@ a{color:#2a5699}
 small{display:block;color:#625c55;font-size:14px}
 .undo{margin:0 0 18px}.undo .row{display:grid;grid-template-columns:130px 1fr 1fr;gap:14px;padding:12px 0;border-top:1px solid #ddd8d0;overflow-wrap:anywhere}
 .undo img{display:block;width:100%;max-width:260px;border-radius:8px}
-.item{border-top:1px solid #ddd8d0;padding:12px 0}.item .meta{white-space:pre-wrap}
+.lh{font-size:21px;margin:0 0 12px}
+.item{border-top:1px solid #ddd8d0}.item summary{padding:12px 32px 12px 0;cursor:pointer;list-style:none;position:relative}
+.item summary::-webkit-details-marker{display:none}.item summary::after{content:"＋";position:absolute;right:4px;top:12px;font-weight:600;color:#625c55}
+.item[open] summary::after{content:"－"}.item summary:focus-visible{outline:3px solid #2a62b8;outline-offset:2px}
+.item summary .meta{display:block;white-space:pre-wrap}.item .body{padding:0 0 18px}
 .st{display:inline-block;font-size:15px;font-weight:600;padding:1px 10px;border-radius:99px;margin-right:10px;background:#eae6df}
 .st.已上线{background:#e4efe6;color:#1f5a2e}.st.已拒绝{background:#f9dcd8;color:#8c1d13}.st.待补充,.st.已退回{background:#fbeccb;color:#6f4700}
 [hidden]{display:none!important}
@@ -156,46 +160,56 @@ function render(d) {
     list.appendChild(c);
   });
   var last = document.getElementById('last'); last.textContent = '';
-  if (d.last) {
-    var lc = el('section', 'card');
-    lc.appendChild(el('h3', 't', '最近一次上线：' + d.last.title));
-    lc.appendChild(el('p', 'meta', d.last.id + ' · ' + (d.last.who || '') + '批准 · ' + (d.last.time || '')));
-    lc.appendChild(el('p', '', '如果撤回，网站会这样变：'));
-    var t = el('div', 'undo');
-    if (d.last.image) t.appendChild(undoRow('首页图片', picture(d.last.image.now, d), picture(d.last.image.back, d)));
-    (d.last.diff || []).forEach(function (x) { t.appendChild(undoRow(x.name, el('span', '', x.now || '（空）'), el('span', '', x.back || '（空）'))); });
-    lc.appendChild(t);
-    var u = el('button', '', '撤回这次修改');
-    u.onclick = function () {
-      if (busy || !confirm('撤回「' + d.last.title + '」？\n网站会恢复到这次修改之前的样子。')) return;
-      busy = true; u.disabled = true; say('正在撤回…');
-      call('undoLast', [d.last.id], function () { busy = false; shown = ''; say('已撤回「' + d.last.title + '」。网站大约一分钟后恢复。'); load(); });
-    };
-    lc.appendChild(u); last.appendChild(lc);
-  }
-  if (d.waiting && d.waiting.length) last.appendChild(listCard('等会员补充或修改（您不用处理）', d.waiting, function (x) { return x.status === '已退回' && x.note ? x.note : x.review; }));
-  if (d.history && d.history.length) last.appendChild(listCard('处理记录', d.history, function (x) { return x.who + ' · ' + x.time + (x.note ? ' · ' + x.note : ''); }));
+  if (d.waiting && d.waiting.length) last.appendChild(listCard('等会员补充或修改（您不用处理）', d.waiting, d, function (x) { return x.status === '已退回' ? x.note : x.review; }));
+  if (d.history && d.history.length) last.appendChild(listCard('处理记录（点开看细节，已上线的可以撤回）', d.history, d, function (x) { return x.who + ' · ' + x.time + (x.note ? ' · ' + x.note : ''); }));
 }
 function picture(path, d) {
   if (!path) return el('span', '', '（没有图片，红色背景）');
   var i = el('img'); i.src = d.siteUrl + path; i.alt = '首页图片'; return i;
 }
-function undoRow(name, now, back) {
+function changeRow(name, a, b, labels) {
   var r = el('div', 'row'); r.appendChild(el('strong', '', name));
-  [['现在', now], ['撤回后', back]].forEach(function (x) { var c = el('div'); c.appendChild(el('small', '', x[0])); c.appendChild(x[1]); r.appendChild(c); });
+  [[labels[0], a], [labels[1], b]].forEach(function (x) { var c = el('div'); c.appendChild(el('small', '', x[0])); c.appendChild(x[1]); r.appendChild(c); });
   return r;
 }
-function listCard(title, rows, detail) {
-  var c = el('section', 'card'); c.appendChild(el('h3', '', title));
+function listCard(title, rows, d, detail) {
+  var c = el('section', 'card'); c.appendChild(el('h3', 'lh', title));
   rows.forEach(function (x) {
-    var r = el('div', 'item'), h = el('div'); h.appendChild(el('span', 'st ' + x.status, x.status)); h.appendChild(el('strong', '', x.title));
-    r.appendChild(h); r.appendChild(el('div', 'meta', x.id + ' · ' + detail(x))); c.appendChild(r);
+    var r = el('details', 'item'), h = el('summary'), body = el('div', 'body');
+    h.appendChild(el('span', 'st ' + x.status, x.status)); h.appendChild(el('strong', '', x.title));
+    var text = detail(x); h.appendChild(el('span', 'meta', x.id + (text ? ' · ' + text : '')));
+    r.appendChild(h); r.appendChild(body);
+    r.ontoggle = function () {
+      if (!r.open || body.childNodes.length) return;
+      body.appendChild(el('p', 'meta', '正在读取…'));
+      send('getDetail', [x.id]).then(function (t) { fillDetail(body, t, d); })
+        .catch(function (e) { body.textContent = ''; r.open = false; say(e.message, true); });
+    };
+    c.appendChild(r);
   });
   return c;
 }
+function fillDetail(body, t, d) {
+  body.textContent = '';
+  var labels = t.published ? ['修改前', '修改后'] : ['现在的网站', '申请改成'], box = el('div', 'undo');
+  if (t.image) { var n = el('img'); n.src = t.image.to; n.alt = '新图片'; box.appendChild(changeRow('首页图片', picture(t.image.from, d), n, labels)); }
+  t.diff.forEach(function (x) { box.appendChild(changeRow(x.name, el('span', '', x.from || '（空）'), el('span', '', x.to), labels)); });
+  if (box.childNodes.length) body.appendChild(box);
+  body.appendChild(el('div', 'review', 'Claude 的意见（风险：' + t.risk + '）：' + t.review));
+  body.appendChild(el('p', 'meta', '申请人：会员 ' + t.member + (t.who ? '　决定人：' + t.who : '') + (t.note ? '　批语：' + t.note : '')));
+  if (t.status !== '已上线') return;
+  if (t.blockedBy) { body.appendChild(el('p', 'meta', '暂时不能撤回：' + t.blockedBy + '。')); return; }
+  var u = el('button', '', '撤回这次修改');
+  u.onclick = function () {
+    if (busy || !confirm('撤回「' + t.title + '」？\n这几处会恢复成修改前的内容，其他修改不受影响。')) return;
+    busy = true; u.disabled = true; say('正在撤回…');
+    call('undo', [t.id], function () { busy = false; shown = ''; say('已撤回「' + t.title + '」。网站大约一分钟后恢复。'); load(); });
+  };
+  body.appendChild(u);
+}
 function load() {
   call('getDashboard', [], function (d) {
-    var key = JSON.stringify([d.site, d.last, d.items.map(function (i) { return i.id + i.version; }), d.waiting, d.history]);
+    var key = JSON.stringify([d.site, d.items.map(function (i) { return i.id + i.version; }), d.waiting, d.history]);
     if (!session || busy || key === shown) return;     // 没变化就不重画，免得清掉正在写的字
     shown = key; render(d);
   });
