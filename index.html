@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>演示网站</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#faf7f1;color:#2b2320;font:19px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.demo{background:#2b2320;color:#fff;text-align:center;padding:8px 16px;font-size:16px}
+.hero{min-height:62vh;display:flex;flex-direction:column;justify-content:flex-end;padding:40px max(24px,8vw);color:#fff;background:#9a1b1f center/cover}
+.hero h1{font-family:"Songti SC","Noto Serif SC",serif;font-size:clamp(34px,6vw,64px);line-height:1.2;margin:0;text-shadow:0 2px 14px rgba(0,0,0,.7)}
+.hero p{font-size:clamp(19px,2.6vw,28px);margin:8px 0 0;text-shadow:0 2px 10px rgba(0,0,0,.8)}
+main{padding:36px max(24px,8vw);display:grid;gap:28px;grid-template-columns:2fr 1fr}
+.notice{border-top:4px solid #9a1b1f;padding-top:16px}
+.notice strong{display:block;font-size:26px;line-height:1.4}
+dl{margin:0;border-top:4px solid #d9b45a;padding-top:16px}dt{color:#6b5f58;font-size:16px}dd{margin:0 0 12px;font-weight:600}
+.flash{animation:f 2.5s ease-out}@keyframes f{from{background-color:#ffe27a}}
+footer{padding:20px max(24px,8vw) 40px;font-size:16px}footer a{color:#6b5f58}
+@media(max-width:720px){main{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.flash{animation:none}}
+</style>
+</head>
+<body>
+<div class="demo">演示页面，不是正式网站 · Page de démonstration</div>
+<header class="hero" id="hero"><h1 id="title_zh">读取中…</h1><p id="title_fr" lang="fr"></p></header>
+<main>
+  <section class="notice"><strong id="notice_zh"></strong><p id="notice_fr" lang="fr"></p></section>
+  <dl><dt>时间 · Date</dt><dd id="date"></dd><dt>地点 · Lieu</dt><dd id="place"></dd></dl>
+</main>
+<footer><a href="admin.html">管理员登录</a></footer>
+<script>
+var old = null;
+function refresh() {
+  fetch('content.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (d) {
+    ['title_zh', 'title_fr', 'notice_zh', 'notice_fr', 'date', 'place'].forEach(function (k) {
+      if (old && old[k] === d[k]) return;
+      var e = document.getElementById(k); e.textContent = d[k] || '';
+      if (old) { e.classList.remove('flash'); void e.offsetWidth; e.classList.add('flash'); }
+    });
+    if (!old || old.heroImage !== d.heroImage)
+      document.getElementById('hero').style.backgroundImage = d.heroImage ? 'linear-gradient(transparent 30%,rgba(0,0,0,.6)),url("' + encodeURI(d.heroImage) + '")' : '';
+    old = d;
+  }).catch(function () {});
+}
+refresh(); setInterval(refresh, 5000);
+</script>
+</body>
+</html>

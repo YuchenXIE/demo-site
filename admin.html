@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>管理员 · 演示网站</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f2ee;color:#24211e;font:18px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:30px;margin:0 0 4px}
+.sub{color:#625c55;margin:0 0 24px}
+.card{background:#fff;border:1px solid #ddd8d0;border-radius:14px;padding:24px;margin-bottom:24px}
+.group{font-size:20px;margin:32px 0 12px}
+.card h3.t{font-size:24px;margin:0 0 4px}
+.card h2{font-size:24px;margin:0 0 4px}
+.meta{color:#625c55;font-size:16px}
+.risk{display:inline-block;padding:2px 12px;border-radius:99px;font-size:16px;font-weight:600;background:#e4efe6;color:#1f5a2e}
+.risk.中{background:#fbeccb;color:#6f4700}.risk.高{background:#f9dcd8;color:#8c1d13}
+.review{white-space:pre-wrap;background:#f4f2ee;border-radius:10px;padding:14px 16px;margin:16px 0}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.compare h3{font-size:17px;margin:0 0 8px}
+.site{border:1px solid #ddd8d0;border-radius:10px;overflow:hidden;font-size:16px}
+.site img,.site .noimg{display:block;width:100%;aspect-ratio:16/8;object-fit:cover;background:#8c1d13}
+.site dl{margin:0;padding:12px 14px}.site dt{color:#625c55;font-size:14px}.site dd{margin:0 0 8px;overflow-wrap:anywhere}
+.changed{background:#fff0b8;box-shadow:0 0 0 4px #fff0b8;border-radius:2px}
+.imgchanged{outline:5px solid #e3b526;outline-offset:-5px}
+textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid #a39b90;border-radius:10px;margin:18px 0 14px}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;padding:12px 26px;border-radius:10px;border:1px solid #a39b90;background:#fff;color:#24211e;cursor:pointer}
+button.ok{background:#1f6b35;border-color:#1f6b35;color:#fff;flex:1 1 220px;font-size:20px}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #2a62b8;outline-offset:2px}
+#msg{position:sticky;top:0;z-index:2;padding:14px 18px;border-radius:10px;margin-bottom:20px;background:#e4efe6;color:#1f5a2e;font-weight:600}
+#msg.bad{background:#f9dcd8;color:#8c1d13}
+a{color:#2a5699}
+[hidden]{display:none!important}
+#login{max-width:420px;margin:8vh auto 0}
+#login label{display:block;font-weight:600;margin:16px 0 4px}
+#login input{width:100%;font:inherit;padding:12px;border:1px solid #a39b90;border-radius:10px}
+#login button{width:100%;margin-top:22px}
+input:focus-visible{outline:3px solid #2a62b8;outline-offset:2px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.top button{padding:6px 16px;font-size:16px}
+@media(max-width:680px){.compare{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <div id="msg" role="status" hidden></div>
+  <form id="login" class="card" hidden>
+    <h1>管理员登录</h1>
+    <p class="sub">演示网站后台</p>
+    <label for="u">账号</label><input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="p">密码</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+    <button class="ok" id="go">登录</button>
+  </form>
+  <div id="app" hidden>
+  <div class="top"><h1>网站修改审批</h1><div><span id="who"></span>　<button id="out" type="button">退出</button></div></div>
+  <p class="sub" id="sub">正在读取…</p>
+  <div id="list"></div>
+  <div id="last"></div>
+  </div>
+</main>
+<script>
+var busy = false, shown = '';
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function say(text, bad) { var m = document.getElementById('msg'); m.hidden = false; m.className = bad ? 'bad' : ''; m.textContent = text; }
+var api = '', session = null;
+try { session = JSON.parse(sessionStorage.getItem('admin')); } catch (e) {}
+function $(id) { return document.getElementById(id); }
+function show() {
+  $('login').hidden = !!session; $('app').hidden = !session;
+  if (session) $('who').textContent = session.name; else { $('list').textContent = ''; $('last').textContent = ''; shown = ''; }
+}
+function setSession(s) {
+  session = s; busy = false;
+  try { s ? sessionStorage.setItem('admin', JSON.stringify(s)) : sessionStorage.removeItem('admin'); } catch (e) {}
+  show();
+}
+// 用 text/plain 发送，Apps Script 才能从另一个网站接收
+function send(fn, args) {
+  return fetch(api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ fn: fn, token: session && session.token, args: args }) })
+    .then(function (r) { return r.json(); }, function () { throw new Error('连接不上后台，请检查网络'); })
+    .then(function (r) {
+      if (r.auth) { setSession(null); throw new Error('登录已过期，请重新登录'); }
+      if (r.error) throw new Error(r.error);
+      return r.result;
+    });
+}
+function call(fn, args, done) {
+  send(fn, args).then(done).catch(function (e) {
+    busy = false; say(e.message, true); shown = '';
+    if (session && fn !== 'getDashboard') load();
+  });
+}
+function siteView(title, data, imgSrc, d, changes, imgChanged) {
+  var box = el('div'); box.appendChild(el('h3', '', title));
+  var s = el('div', 'site');
+  if (imgSrc) { var i = el('img', imgChanged ? 'imgchanged' : ''); i.src = imgSrc; i.alt = imgChanged ? '新的首页图片' : '现在的首页图片'; s.appendChild(i); }
+  else s.appendChild(el('div', 'noimg'));
+  var dl = el('dl');
+  Object.keys(d.fields).forEach(function (k) {
+    dl.appendChild(el('dt', '', d.fields[k]));
+    var dd = el('dd'), v = changes && changes[k];
+    dd.appendChild(el('span', v && v !== data[k] ? 'changed' : '', v || data[k] || '—'));
+    dl.appendChild(dd);
+  });
+  s.appendChild(dl); box.appendChild(s); return box;
+}
+function render(d) {
+  document.getElementById('sub').textContent = d.items.length ? '有 ' + d.items.length + ' 件事等您决定，可以逐件批准。黄色是要改的地方。' : '现在没有等待审批的事项。';
+  var list = document.getElementById('list'); list.textContent = '';
+  var curImg = d.site.heroImage ? d.siteUrl + d.site.heroImage : '';
+  var group = '';
+  d.items.forEach(function (it) {
+    if (it.upload !== group) {
+      group = it.upload;
+      var same = d.items.filter(function (x) { return x.upload === group; }).length;
+      list.appendChild(el('h2', 'group', '同一次上传：' + it.uploadTitle + '（还有 ' + same + ' 件待决定）'));
+    }
+    var c = el('section', 'card');
+    c.appendChild(el('h3', 't', it.title));
+    var meta = el('p', 'meta', it.id + ' · 会员 ' + it.member + '　');
+    meta.appendChild(el('span', 'risk ' + it.risk, '风险：' + it.risk)); c.appendChild(meta);
+    c.appendChild(el('div', 'review', 'Claude 的意见：' + it.review));
+    var cmp = el('div', 'compare');
+    cmp.appendChild(siteView('现在的网站', d.site, curImg, d));
+    cmp.appendChild(siteView('批准后的网站', d.site, it.image || curImg, d, it.changes, !!it.image));
+    c.appendChild(cmp);
+    var note = el('textarea'); note.rows = 2; note.placeholder = '给申请人的话（可以不写）'; note.setAttribute('aria-label', '给申请人的话'); c.appendChild(note);
+    var b = el('div', 'btns');
+    [['approve', '批准并上线', 'ok'], ['back', '退回修改', ''], ['reject', '拒绝', '']].forEach(function (x) {
+      var btn = el('button', x[2], x[1]);
+      btn.onclick = function () {
+        if (busy) return;
+        if (x[0] === 'reject' && !confirm('确定拒绝这件事吗？')) return;
+        busy = true; c.querySelectorAll('button').forEach(function (n) { n.disabled = true; }); say('正在处理…');
+        call('decide', [it.id, it.version, x[0], note.value], function (s) {
+          busy = false; shown = '';
+          say(x[0] === 'approve' ? '已批准。网站大约一分钟后更新。' : it.id + '：' + s); load();
+        });
+      };
+      b.appendChild(btn);
+    });
+    c.appendChild(b);
+    var p = el('p', 'meta'), a = el('a', '', '查看原始材料'); a.href = it.archive; a.target = '_blank'; p.appendChild(a); c.appendChild(p);
+    list.appendChild(c);
+  });
+  var last = document.getElementById('last'); last.textContent = '';
+  if (d.last) {
+    var lc = el('section', 'card'); lc.appendChild(el('p', '', '最近上线：' + d.last.id + ' ' + d.last.title));
+    var u = el('button', '', '撤回，恢复原来的网站');
+    u.onclick = function () {
+      if (busy || !confirm('把网站恢复到这次发布之前吗？')) return;
+      busy = true; u.disabled = true; say('正在撤回…');
+      call('undoLast', [d.last.id], function () { busy = false; shown = ''; say('已撤回。网站大约一分钟后恢复。'); load(); });
+    };
+    lc.appendChild(u); last.appendChild(lc);
+  }
+}
+function load() {
+  call('getDashboard', [], function (d) {
+    var key = JSON.stringify([d.site, d.last, d.items.map(function (i) { return i.id + i.version; })]);
+    if (!session || busy || key === shown) return;     // 没变化就不重画，免得清掉正在写的字
+    shown = key; render(d);
+  });
+}
+$('login').onsubmit = function (e) {
+  e.preventDefault(); $('go').disabled = true; $('msg').hidden = true;
+  send('login', [$('u').value.trim().toLowerCase(), $('p').value]).then(function (s) {
+    $('p').value = ''; setSession(s); load();
+  }).catch(function (x) { say(x.message, true); }).then(function () { $('go').disabled = false; });
+};
+$('out').onclick = function () { send('logout', []).catch(function () {}); setSession(null); $('msg').hidden = true; };
+fetch('admin-config.json?t=' + Date.now()).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (c) {
+  api = c.api; show(); if (session) load();
+  setInterval(function () { if (session && !busy) load(); }, 15000);
+}).catch(function () { say('后台还没有设置好：请先在表格菜单里点「② 生成管理员密码」，再等一两分钟', true); });
+</script>
+</body>
+</html>
