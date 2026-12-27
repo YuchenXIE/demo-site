@@ -35,6 +35,12 @@ button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #2
 #msg{position:sticky;top:0;z-index:2;padding:14px 18px;border-radius:10px;margin-bottom:20px;background:#e4efe6;color:#1f5a2e;font-weight:600}
 #msg.bad{background:#f9dcd8;color:#8c1d13}
 a{color:#2a5699}
+small{display:block;color:#625c55;font-size:14px}
+.undo{margin:0 0 18px}.undo .row{display:grid;grid-template-columns:130px 1fr 1fr;gap:14px;padding:12px 0;border-top:1px solid #ddd8d0;overflow-wrap:anywhere}
+.undo img{display:block;width:100%;max-width:260px;border-radius:8px}
+.item{border-top:1px solid #ddd8d0;padding:12px 0}.item .meta{white-space:pre-wrap}
+.st{display:inline-block;font-size:15px;font-weight:600;padding:1px 10px;border-radius:99px;margin-right:10px;background:#eae6df}
+.st.已上线{background:#e4efe6;color:#1f5a2e}.st.已拒绝{background:#f9dcd8;color:#8c1d13}.st.待补充,.st.已退回{background:#fbeccb;color:#6f4700}
 [hidden]{display:none!important}
 #login{max-width:420px;margin:8vh auto 0}
 #login label{display:block;font-weight:600;margin:16px 0 4px}
@@ -43,7 +49,7 @@ a{color:#2a5699}
 input:focus-visible{outline:3px solid #2a62b8;outline-offset:2px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .top button{padding:6px 16px;font-size:16px}
-@media(max-width:680px){.compare{grid-template-columns:1fr}}
+@media(max-width:680px){.compare,.undo .row{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -151,19 +157,45 @@ function render(d) {
   });
   var last = document.getElementById('last'); last.textContent = '';
   if (d.last) {
-    var lc = el('section', 'card'); lc.appendChild(el('p', '', '最近上线：' + d.last.id + ' ' + d.last.title));
-    var u = el('button', '', '撤回，恢复原来的网站');
+    var lc = el('section', 'card');
+    lc.appendChild(el('h3', 't', '最近一次上线：' + d.last.title));
+    lc.appendChild(el('p', 'meta', d.last.id + ' · ' + (d.last.who || '') + '批准 · ' + (d.last.time || '')));
+    lc.appendChild(el('p', '', '如果撤回，网站会这样变：'));
+    var t = el('div', 'undo');
+    if (d.last.image) t.appendChild(undoRow('首页图片', picture(d.last.image.now, d), picture(d.last.image.back, d)));
+    (d.last.diff || []).forEach(function (x) { t.appendChild(undoRow(x.name, el('span', '', x.now || '（空）'), el('span', '', x.back || '（空）'))); });
+    lc.appendChild(t);
+    var u = el('button', '', '撤回这次修改');
     u.onclick = function () {
-      if (busy || !confirm('把网站恢复到这次发布之前吗？')) return;
+      if (busy || !confirm('撤回「' + d.last.title + '」？\n网站会恢复到这次修改之前的样子。')) return;
       busy = true; u.disabled = true; say('正在撤回…');
-      call('undoLast', [d.last.id], function () { busy = false; shown = ''; say('已撤回。网站大约一分钟后恢复。'); load(); });
+      call('undoLast', [d.last.id], function () { busy = false; shown = ''; say('已撤回「' + d.last.title + '」。网站大约一分钟后恢复。'); load(); });
     };
     lc.appendChild(u); last.appendChild(lc);
   }
+  if (d.waiting && d.waiting.length) last.appendChild(listCard('等会员补充或修改（您不用处理）', d.waiting, function (x) { return x.status === '已退回' && x.note ? x.note : x.review; }));
+  if (d.history && d.history.length) last.appendChild(listCard('处理记录', d.history, function (x) { return x.who + ' · ' + x.time + (x.note ? ' · ' + x.note : ''); }));
+}
+function picture(path, d) {
+  if (!path) return el('span', '', '（没有图片，红色背景）');
+  var i = el('img'); i.src = d.siteUrl + path; i.alt = '首页图片'; return i;
+}
+function undoRow(name, now, back) {
+  var r = el('div', 'row'); r.appendChild(el('strong', '', name));
+  [['现在', now], ['撤回后', back]].forEach(function (x) { var c = el('div'); c.appendChild(el('small', '', x[0])); c.appendChild(x[1]); r.appendChild(c); });
+  return r;
+}
+function listCard(title, rows, detail) {
+  var c = el('section', 'card'); c.appendChild(el('h3', '', title));
+  rows.forEach(function (x) {
+    var r = el('div', 'item'), h = el('div'); h.appendChild(el('span', 'st ' + x.status, x.status)); h.appendChild(el('strong', '', x.title));
+    r.appendChild(h); r.appendChild(el('div', 'meta', x.id + ' · ' + detail(x))); c.appendChild(r);
+  });
+  return c;
 }
 function load() {
   call('getDashboard', [], function (d) {
-    var key = JSON.stringify([d.site, d.last, d.items.map(function (i) { return i.id + i.version; })]);
+    var key = JSON.stringify([d.site, d.last, d.items.map(function (i) { return i.id + i.version; }), d.waiting, d.history]);
     if (!session || busy || key === shown) return;     // 没变化就不重画，免得清掉正在写的字
     shown = key; render(d);
   });
