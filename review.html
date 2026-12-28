@@ -39,6 +39,7 @@ nav button[aria-current=true]{background:var(--ink);border-color:var(--ink);colo
 .sheet>div{background:var(--bg);width:100%;max-width:600px;margin:0 auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
 .ph{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 12px}.ph button{min-height:44px;padding:4px 14px;font-weight:500;border-radius:99px}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.sec{font-size:17px;margin:22px 0 8px}
 .two{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:12px}
 #toast{position:fixed;left:16px;right:16px;bottom:200px;max-width:568px;margin:0 auto;background:#2b2622;color:#fff;border-radius:12px;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:4}
 #toast button{background:none;border:0;color:#ffd978;min-height:40px}#toast.bad{background:#8c1d13}
@@ -94,7 +95,9 @@ function send(fn, args) {
 /* 先更新画面，再在后台保存，不让会长等 */
 function siblings(p) { return D.posts.filter(function (x) { return x !== p && group(x) === group(p) && ['待审批', '待定', '待发布'].indexOf(x.status) >= 0; }); }
 function act(p, fn, status, args, message, undo, mates) {
-  mates = mates || []; var were = mates.map(function (x) { return x.status; }); mates.forEach(function (x) { x.status = status; });
+  // 批准、待定、不发：同一个视频的几个平台一起
+  if (!mates) { mates = unit(p).filter(function (x) { return x !== p; }); var seen = {}; unit(p).forEach(function (x) { seen[x.id] = x.version; }); args = [seen]; }
+  var were = mates.map(function (x) { return x.status; }); mates.forEach(function (x) { x.status = status; });
   var old = p.status, version = p.version, after = tab === 'todo' && opened === p.id ? nextOf(p) : '';
   if (status) p.status = status;
   if (tab === 'todo') opened = after; else if (tab === 'later') opened = '';
@@ -105,14 +108,22 @@ function act(p, fn, status, args, message, undo, mates) {
     inflight--; p.status = old; mates.forEach(function (x, i) { x.status = were[i]; }); if (old === '待审批' && tab === 'todo') opened = p.id; shown = ''; toast(e.message, '', null, true); load(true); throw e; });
   job.catch(function () {}); return job;
 }
+/* 页面只分「视频」和「公众号」：视频号和 Instagram 用同一个视频，合成一份 */
+function kind(p) { return p.platform === '公众号' ? '公众号' : '视频'; }
+function group(p) { return p.id.replace(/-\d+$/, ''); }
+function stage(p) { return { '待审批': 'open', '待定': 'open', '待发布': 'out', '已发布': 'past', '不发了': 'past' }[p.status] || 'busy'; }
+function team(p) { return D.posts.filter(function (x) { return group(x) === group(p) && kind(x) === kind(p); }); }
+function unit(p) { return team(p).filter(function (x) { return stage(x) === stage(p); }); }
+function head(p) { var u = unit(p); return u.filter(function (x) { return x.status === '待审批'; })[0] || u[0]; }
 function list(t) {
   return D.posts.filter(function (p) {
-    return t === 'todo' ? p.status === '待审批' : t === 'later' ? p.status === '待定' : t === 'out' ? p.status === '待发布' : p.status === '已发布' || p.status === '不发了';
+    if (head(p) !== p || stage(p) === 'busy') return false;
+    if (stage(p) === 'open' && team(p).some(function (x) { return stage(x) === 'busy'; })) return false;    // 等全部改好再出现
+    return t === 'todo' ? p.status === '待审批' : t === 'later' ? p.status === '待定' : stage(p) === t;
   }).sort(function (a, b) { return t === 'todo' ? (a.deadline || '9') < (b.deadline || '9') ? -1 : (a.deadline || '9') > (b.deadline || '9') ? 1 : 0 : 0; });
 }
 /* 批完一份，先看同一条内容的其他平台，再看列表里的下一份 */
-function byHand(p) { return p.reason === '直接改字' || p.reason.indexOf('和' + p.platform + '保持一致') === 0; }
-function group(p) { return p.id.replace(/-\d+$/, ''); }
+function byHand(p) { var m = /^和(.+?)保持一致/.exec(p.reason); return p.reason === '直接改字' || (!!m && kind({ platform: m[1] }) === kind(p)); }
 function nextOf(p) {
   var l = list('todo'), i = l.indexOf(p), rest = l.slice(i + 1).concat(l.slice(0, Math.max(i, 0))).filter(function (x) { return x !== p; });
   var same = rest.filter(function (x) { return group(x) === group(p); });
@@ -128,8 +139,8 @@ function render() {
     var n = list(x[0]).length, b = btn(x[1] + (x[0] !== 'past' ? ' ' + n : ''), '', function () { tab = x[0]; opened = ''; shown = ''; render(); scrollTo(0, 0); });
     b.setAttribute('aria-current', tab === x[0]); nav.appendChild(b);
   });
-  var rows = list(tab), one = opened && byId(opened);
-  if (one && rows.indexOf(one) >= 0) {
+  var rows = list(tab), was = opened && byId(opened), one = was && rows.filter(function (x) { return x === was || (group(x) === group(was) && kind(x) === kind(was)); })[0];
+  if (one) {
     var n = rows.indexOf(one), top = el('div', 'top');
     top.appendChild(btn('‹ 列表', 'link', function () { go(''); }));
     if (rows.length > 1) {
@@ -150,8 +161,8 @@ function render() {
     c.appendChild(el('div', 'soft', (info ? info.name + (info.time ? ' · ' + info.time.slice(5) + ' 发来' : '') + ' · ' : '') + g));
     mates.forEach(function (y) {
       var b = btn('', 'line', function () { go(y.id); }), t = y.draft.title || y.draft.caption || y.draft.text || '';
-      b.appendChild(el('span', 'chip', y.platform));
-      b.appendChild(el('span', 'one', (tab === 'past' ? y.status + '　' : '') + (y.reason && !byHand(y) && tab === 'todo' ? '已改　' : '') + t));
+      b.appendChild(el('span', 'chip', kind(y)));
+      b.appendChild(el('span', 'one', (tab === 'past' ? outcome(y) + '　' : '') + (y.reason && !byHand(y) && tab === 'todo' ? '已改　' : '') + t));
       b.appendChild(el('span', 'soft', '›')); c.appendChild(b);
     });
     v.appendChild(c);
@@ -160,21 +171,31 @@ function render() {
   if (tab === 'past') (D.hints || []).forEach(function (h) { v.appendChild(el('div', 'note', '「' + h.text + '」在' + h.platform + '已经提过 ' + h.count + ' 次，可以考虑写进标准模板。')); });
 }
 function status(v) {
-  var busy = D.posts.filter(function (p) { return p.status === '修改中'; });
-  if (!busy.length && !D.working.length) return;
-  var c = el('div', 'card'); c.appendChild(el('strong', '', '正在处理'));
-  busy.forEach(function (p) { c.appendChild(el('div', 'soft', p.platform + '「' + p.title + '」正在按意见修改，改好会排回来')); });
-  D.working.forEach(function (w) { c.appendChild(el('div', 'soft', '「' + w.title + '」' + ({ '生成中': 'Claude 正在写稿', '待补充': '等成员补材料：' + w.note, '出错': '出错了，管理员会处理', '等新视频': '已请发送者换视频：' + w.note }[w.status])));
-    if (w.status === '等新视频') c.appendChild(btn('不等了，用原来的视频', 'link', function () { this.disabled = true; send('c_keepVideo', [w.id]).then(function () { load(true); }, function (e) { toast(e.message, '', null, true); load(true); }); }));
-    else if (w.status !== '生成中') c.appendChild(btn('不等了，去掉这条', 'link', function () { if (!confirm('去掉「' + w.title + '」？会员以后还可以重新发来。')) return; this.disabled = true; send('c_dismiss', [w.id]).then(function () { load(true); }, function (e) { toast(e.message, '', null, true); load(true); }); }));
+  var seen = {}, rows = [];
+  D.posts.forEach(function (p) { if (p.status !== '修改中' || seen[group(p)]) return; seen[group(p)] = 1; rows.push([p.title, '正在按意见修改，改好会排回来']); });
+  D.working.forEach(function (w) {
+    rows.push([w.title, { '生成中': 'Claude 正在写稿', '待补充': '等发送者补材料：' + w.note, '出错': '出错了，管理员会处理', '等新视频': '已请发送者换视频：' + w.note }[w.status],
+      w.status === '等新视频' ? ['不等新视频，用原来的', 'c_keepVideo', w] : w.status !== '生成中' ? ['去掉「' + w.title + '」', 'c_dismiss', w] : null]);
   });
-  v.appendChild(c);
+  if (!rows.length) return;
+  v.appendChild(el('h2', 'sec', '正在处理'));
+  rows.forEach(function (r) {
+    var c = el('section', 'card'); c.appendChild(el('strong', '', r[0])); c.appendChild(el('div', 'soft', r[1]));
+    if (r[2]) { var b = btn(r[2][0], '', function () {
+      if (r[2][1] === 'c_dismiss' && !confirm('去掉「' + r[0] + '」？发送者以后还可以重新发来。')) return;
+      this.disabled = true; send(r[2][1], [r[2][2].id]).then(function () { load(true); }, function (e) { toast(e.message, '', null, true); load(true); });
+    }); b.style.marginTop = '10px'; c.appendChild(b); }
+    v.appendChild(c);
+  });
 }
+function outcome(p) { var u = unit(p); return u.every(function (x) { return x.status === p.status; }) ? p.status : u.map(function (x) { return x.platform + x.status; }).join('，'); }
+/* 视频只放一次：公众号那份不重复显示 */
+function hasVideo(p) { return !!p.media.video && (kind(p) === '视频' || !D.posts.some(function (x) { return group(x) === group(p) && kind(x) === '视频'; })); }
 function due(box, p) { if (p.deadline && ['待审批', '待定', '待发布'].indexOf(p.status) >= 0) box.appendChild(el('span', 'chip warn', p.late ? '已过期 ' + p.deadline.slice(5) : '最晚 ' + p.deadline.slice(5))); }
 function thumb(id) { return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w1000'; }
 function media(p) {
   var m = el('div', 'media');
-  if (p.media.video) m.appendChild(btn('▶ 看视频', 'play', function () {
+  if (hasVideo(p)) m.appendChild(btn('▶ 看视频', 'play', function () {
     var f = el('iframe'); f.src = 'https://drive.google.com/file/d/' + encodeURIComponent(p.media.video) + '/preview'; f.allow = 'autoplay; fullscreen'; f.title = '视频'; this.replaceWith(f);
   }));
   if (p.media.images.length) {
@@ -192,39 +213,44 @@ function fieldName(p, k) { return D.platforms[p.platform][k].replace(/（.*）/,
 function mine(p) { return (p.status === '待审批' || p.status === '待定') && !(p.status === '待定' && p.who === '会长' && D.role !== 'president'); }
 
 function post(v, p) {
-  var c = el('div', 'card'), can = mine(p);
-  c.appendChild(el('span', 'chip', p.platform)); due(c, p); c.appendChild(el('h2', '', p.title));
+  var c = el('div', 'card'), can = unit(p).every(mine);
+  c.appendChild(el('span', 'chip', kind(p))); due(c, p); c.appendChild(el('h2', '', p.title));
   from(c, p);
-  if (p.note) c.appendChild(el('div', 'note', p.note));
-  else if (p.previous && p.reason) c.appendChild(el('div', 'note', byHand(p) ? '已保存您改的字。' : '文案已按意见修改：' + p.reason + (p.media.video ? '（视频画面没有变）' : '')));
+  var notes = unit(p).map(function (x) { return x.note; }).filter(function (x, i, l) { return x && l.indexOf(x) === i; });
+  if (notes.length) c.appendChild(el('div', 'note', notes.join('\n')));
+  else if (p.previous && p.reason) c.appendChild(el('div', 'note', byHand(p) ? '已保存您改的字。' : '文案已按意见修改：' + p.reason.replace(/^和(视频号|Instagram)保持一致/, '和视频保持一致') + (p.media.video ? '（视频画面没有变）' : '')));
   if (p.media.video || p.media.images.length) c.appendChild(media(p));
+  if (p.media.video && !hasVideo(p)) c.appendChild(el('div', 'soft', '用的是「视频」那份里的同一个视频。'));
   v.appendChild(c);
-  var t = el('div', 'card');
-  Object.keys(D.platforms[p.platform]).forEach(function (k) {
-    if (!p.draft[k]) return;
-    var f = el('div', 'f' + (k === 'title' ? ' title' : '')), h = el('div', 'h'); h.appendChild(el('span', '', fieldName(p, k)));
-    if (can) h.appendChild(btn('改字', 'link', function () { editField(p, k); }));
-    f.appendChild(h); f.appendChild(el('div', 'v', p.draft[k])); t.appendChild(f);
+  var t = el('div', 'card'), all = unit(p).slice().sort(function (a, b) { return a.id < b.id ? -1 : 1; }), old = all.filter(function (x) { return x.previous; });
+  var name = function (x, k) { return (all.length > 1 && x.platform === 'Instagram' ? 'Instagram ' : '') + fieldName(x, k); };
+  all.forEach(function (x) {
+    Object.keys(D.platforms[x.platform]).forEach(function (k) {
+      if (!x.draft[k]) return;
+      var f = el('div', 'f' + (k === 'title' ? ' title' : '')), h = el('div', 'h'); h.appendChild(el('span', '', name(x, k)));
+      if (can) h.appendChild(btn('改字', 'link', function () { editField(x, k); }));
+      f.appendChild(h); f.appendChild(el('div', 'v', x.draft[k])); t.appendChild(f);
+    });
   });
-  if (p.previous) {
+  if (old.length) {
     var d = el('details'); d.appendChild(el('summary', '', '看上一版'));
-    Object.keys(D.platforms[p.platform]).forEach(function (k) { if (p.previous[k] !== p.draft[k]) { d.appendChild(el('div', 'soft', fieldName(p, k))); d.appendChild(el('pre', '', p.previous[k])); } });
-    if (can) d.appendChild(btn('换回上一版', '', function () { stay(p, 'restore', [], '已换回上一版').catch(function () {}); })); t.appendChild(d);
+    old.forEach(function (x) { Object.keys(D.platforms[x.platform]).forEach(function (k) { if (x.previous[k] !== x.draft[k]) { d.appendChild(el('div', 'soft', name(x, k))); d.appendChild(el('pre', '', x.previous[k])); } }); });
+    if (can) d.appendChild(btn('换回上一版', '', function () { stay(old[0], 'restore', [], '已换回上一版').catch(function () {}); })); t.appendChild(d);
   }
   if (p.original) { var og = el('details'); og.appendChild(el('summary', '', '会员原文')); og.appendChild(el('pre', 'soft', p.original)); t.appendChild(og); }
   if (p.brief) { var b = el('details'); b.appendChild(el('summary', '', '本次要点')); b.appendChild(el('pre', 'soft', p.brief)); t.appendChild(b); }
   v.appendChild(t);
   if (!can) {
     if (p.status === '待定') v.appendChild(el('p', 'soft', '会长标了待定，要等她决定。'));
-    if (p.status === '不发了') v.appendChild(btn('重新审批', '', function () { act(p, 'reopen', '待审批', [], '已放回待审批'); }));
+    if (p.status === '不发了') v.appendChild(btn('重新审批', '', function () { var q = unit(p).filter(function (x) { return x.status === '不发了'; }), seen = {}; q.forEach(function (x) { seen[x.id] = x.version; }); act(p, 'reopen', '待审批', [seen], '已放回待审批', null, q.filter(function (x) { return x !== p; })); }));
     return;
   }
-  var low = el('p'); low.appendChild(btn('这份不发了', 'link', function () { if (confirm('确定不发「' + p.title + '」的' + p.platform + '版吗？')) act(p, 'drop', '不发了', [], '已标为不发'); }));
-  if (D.role === 'admin') low.appendChild(btn('高级：改 prompt', 'link', function () { promptSheet(p); }));
+  var low = el('p'); low.appendChild(btn('这份不发了', 'link', function () { if (confirm('确定「' + p.title + '」的' + (kind(p) === '视频' ? '视频' : '公众号文章') + '不发了吗？')) act(p, 'drop', '不发了', [], '已标为不发'); }));
+  if (D.role === 'admin') all.forEach(function (x) { low.appendChild(btn('高级：改 ' + x.platform + ' 的 prompt', 'link', function () { promptSheet(x); })); });
   v.appendChild(low);
   var bar = $('bar'), g = el('div'); bar.textContent = ''; bar.hidden = false;
   g.appendChild(btn('批准', 'ok', function () {
-    var job = act(p, 'approve', '待发布', [], p.platform + '已批准', function () { job.then(function () { var q = byId(p.id) || p; q.status = '待发布'; tab = 'todo'; opened = ''; act(q, 'reopen', '待审批', [], '已放回待审批').then(function () {}, function () {}); go(q.id); }, function () {}); });
+    var job = act(p, 'approve', '待发布', [], kind(p) + '已批准', function () { job.then(function () { var q = byId(p.id) || p; q.status = '待发布'; tab = 'todo'; opened = ''; act(q, 'reopen', '待审批', [], '已放回待审批').then(function () {}, function () {}); go(q.id); }, function () {}); });
   }));
   g.appendChild(btn('修改', '', function () { feedback(p); }));
   if (p.status === '待审批') g.appendChild(btn('待定', '', function () { act(p, 'pending', '待定', [], '已放到待定'); }));
@@ -233,8 +259,8 @@ function post(v, p) {
 }
 /* 改字、换回旧版：留在这一份，等结果 */
 function stay(p, fn, args, message) {
-  toast(fn === 'edit' && siblings(p).length ? '正在保存，并修改其他平台，大约半分钟…' : '正在保存…'); clearTimeout(timer); inflight++;
-  return send('c_' + fn, [p.id, p.version].concat(args)).then(function () { inflight--; shown = ''; closeSheet(); toast(message); return load(true); },
+  toast(fn === 'edit' && siblings(p).length ? '正在保存，并同步其他文案，大约半分钟…' : '正在保存…'); clearTimeout(timer); inflight++;
+  return send('c_' + fn, [p.id, p.version].concat(args)).then(function () { inflight--; shown = ''; closeSheet(); toast(message); return load(true).then(function () { var q = byId(p.id); if (tab === 'later' && q && q.status === '待审批') { tab = 'todo'; go(q.id); } }); },
     function (e) { inflight--; toast(e.message, '', null, true); throw e; });
 }
 
@@ -242,16 +268,16 @@ function stay(p, fn, args, message) {
 function openSheet(title) { var s = $('sheet'), b = el('div'); s.textContent = ''; s.hidden = false; sheetOpen = true; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', title); b.appendChild(el('h2', '', title)); s.appendChild(b); s.onclick = function (e) { if (e.target === s) closeSheet(); }; return b; }
 function closeSheet() { $('sheet').hidden = true; sheetOpen = false; }
 function together(b, p) {
-  var names = siblings(p).map(function (x) { return x.platform; });
-  var l = el('p', 'soft', names.length ? '会同时改：' + [p.platform].concat(names).join('、') : ''); l.hidden = !names.length; b.appendChild(l); return l;
+  var other = siblings(p).filter(function (x) { return kind(x) !== kind(p); }).length;
+  var l = el('p', 'soft', other ? '视频和公众号的文案会一起改。' : ''); l.hidden = !other; b.appendChild(l); return l;
 }
 function actions(b, text, fn) { var r = el('div', 'two'); r.appendChild(btn('取消', '', closeSheet)); var o = btn(text, 'ok', fn); r.appendChild(o); b.appendChild(r); return o; }
 function feedback(p) {
   var key = 'draft_' + p.id, b = openSheet('想怎么改？'), seg = el('div', 'seg'), tip = el('p', 'soft'), video = false, ph = el('div', 'ph'), t = el('textarea');
   t.placeholder = '写一句就行，例如：标题短一点'; t.value = store(key); t.setAttribute('aria-label', '修改意见'); t.maxLength = 1000; t.oninput = function () { store(key, t.value); hint(); };
-  function hint() { tip.textContent = video ? 'Claude 改不了视频画面。会把您的意见发邮件给发送者，请他换一个新视频，文案保留。' : p.media.video && /视频|画面|字幕|片头|片尾|配乐|音乐|镜头|剪/.test(t.value) ? '这里只改文案。要改视频里的画面或字，请点上面的「改视频」。' : ''; tip.hidden = !tip.textContent; }
+  function hint() { tip.textContent = video ? 'Claude 改不了视频画面。会把您的意见发邮件给发送者，请他换一个新视频，文案保留。' : p.media.video && /视频|画面|字幕|片头|片尾|配乐|音乐|镜头|剪/.test(t.value) ? '这里只改文案。要改视频里的画面或字，请' + (hasVideo(p) ? '点上面的「改视频」。' : '到「视频」那份里点「修改」。') : ''; tip.hidden = !tip.textContent; }
   D.phrases.forEach(function (x) { ph.appendChild(btn(x, '', function () { t.value += (t.value && !/[，。；\s]$/.test(t.value) ? '，' : '') + x; t.oninput(); t.focus(); })); });
-  if (p.media.video) {
+  if (hasVideo(p)) {
     ['改文案', '改视频'].forEach(function (x, i) { var o = btn(x, '', function () { video = !!i; seg.childNodes.forEach(function (n, j) { n.setAttribute('aria-pressed', j === i); }); ph.hidden = video; c.hidden = video || !c.textContent; o2.textContent = video ? '发给发送者' : '交给 Claude 改'; t.placeholder = video ? '例如：片头的字改成「招募志愿者们」' : '写一句就行，例如：标题短一点'; hint(); t.focus(); }); o.setAttribute('aria-pressed', !i); seg.appendChild(o); });
     b.appendChild(seg);
   }
@@ -260,14 +286,14 @@ function feedback(p) {
   var o2 = actions(b, '交给 Claude 改', function () {
     var x = t.value.trim(); if (!x) { t.focus(); return; }
     closeSheet(); var m = siblings(p);
-    act(p, video ? 'video' : 'revise', video ? '等新视频' : '修改中', [x], video ? '已发邮件给发送者，新视频来了会排回来。' : m.length ? '几个平台一起改，改好会排回来。' : '正在修改，改好会排回来。', null, m).then(function () { store(key, ''); }, function () {});
+    act(p, video ? 'video' : 'revise', video ? '等新视频' : '修改中', [x], video ? '已发邮件给发送者，新视频来了会排回来。' : '正在修改，改好会排回来。', null, m).then(function () { store(key, ''); }, function () {});
   });
   t.focus();
 }
 function editField(p, k) {
   var b = openSheet('改' + fieldName(p, k)), t = el('textarea'); t.value = p.draft[k]; t.setAttribute('aria-label', fieldName(p, k)); if (t.value.length > 60) t.style.minHeight = '45vh'; b.appendChild(t);
   var c = together(b, p);
-  actions(b, '保存', function () { var x = {}; x[k] = t.value.trim(); if (!x[k] || x[k] === p.draft[k]) { closeSheet(); return; } var o = this; o.disabled = true; stay(p, 'edit', [x], c.textContent ? '已保存，其他平台也改好了' : '已保存').catch(function () { o.disabled = false; }); });
+  actions(b, '保存', function () { var x = {}; x[k] = t.value.trim(); if (!x[k] || x[k] === p.draft[k]) { closeSheet(); return; } var o = this; o.disabled = true; stay(p, 'edit', [x], siblings(p).length ? '已保存，其他文案也同步了' : '已保存').catch(function () { o.disabled = false; }); });
   t.focus();
 }
 function promptSheet(p) {
@@ -276,7 +302,7 @@ function promptSheet(p) {
     b.lastChild.remove(); b.appendChild(el('p', 'soft', '{{ }} 里的内容会自动填入，请保留。默认只对这一份生效。'));
     var t = el('textarea'); t.value = r.template; t.style.minHeight = '40vh'; t.setAttribute('aria-label', 'prompt'); b.appendChild(t);
     var l = el('label'), c = el('input'); c.type = 'checkbox'; c.style.width = 'auto'; l.appendChild(c); l.appendChild(document.createTextNode(' 同时存为标准模板，以后都用这个')); b.appendChild(l);
-    actions(b, '按新 prompt 重写', function () { if (c.checked && !confirm('以后所有' + p.platform + '稿件都会用这个模板，确定吗？')) return; closeSheet(); act(p, 'savePrompt', '修改中', [t.value, c.checked], '正在重写，好了会排回来。'); });
+    actions(b, '按新 prompt 重写', function () { if (c.checked && !confirm('以后所有' + p.platform + '稿件都会用这个模板，确定吗？')) return; closeSheet(); act(p, 'savePrompt', '修改中', [t.value, c.checked], '正在重写，好了会排回来。', null, []); });
   }, function (e) { closeSheet(); toast(e.message, '', null, true); });
 }
 
@@ -288,14 +314,16 @@ function copy(text, b) {
   navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text).then(done, old) : old();
 }
 function pack(v, p) {
-  var c = el('div', 'card'); c.appendChild(el('span', 'chip', p.platform)); due(c, p); c.appendChild(el('h2', '', p.title)); c.appendChild(el('p', 'soft', HOW[p.platform]));
-  p.media.images.concat(p.media.video || []).forEach(function (id, i, all) {
+  var c = el('div', 'card'), all = unit(p).slice().sort(function (a, b) { return a.id < b.id ? -1 : 1; }); c.appendChild(el('span', 'chip', kind(p))); due(c, p); c.appendChild(el('h2', '', p.title));
+  p.media.images.concat(p.media.video || []).forEach(function (id, i) {
     var a = el('a', 'btn', id === p.media.video ? '保存视频' : '保存图片' + (p.media.images.length > 1 ? ' ' + (i + 1) : '')); a.href = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(id); a.target = '_blank'; a.rel = 'noopener'; a.style.marginTop = '8px'; c.appendChild(a); });
-  v.appendChild(c); var t = el('div', 'card');
-  var keys = Object.keys(D.platforms[p.platform]).filter(function (k) { return p.draft[k]; });
-  keys.forEach(function (k) { var f = el('div', 'f'), h = el('div', 'h'); h.appendChild(el('span', '', fieldName(p, k))); h.appendChild(btn('复制', '', function () { copy(p.draft[k], this); })); f.appendChild(h); f.appendChild(el('div', 'v', p.draft[k])); t.appendChild(f); });
-  v.appendChild(t);
-  var o = btn('已经发出去了', 'ok', function () { if (confirm('确认' + p.platform + '已经发布？')) { opened = ''; act(p, 'published', '已发布', [], '已记为发布'); } }); o.style.width = '100%'; v.appendChild(o);
+  v.appendChild(c);
+  all.forEach(function (x) {
+    var t = el('div', 'card'); t.appendChild(el('strong', '', '发到' + (x.platform === 'Instagram' ? ' ' : '') + x.platform)); t.appendChild(el('p', 'soft', HOW[x.platform]));
+    Object.keys(D.platforms[x.platform]).filter(function (k) { return x.draft[k]; }).forEach(function (k) { var f = el('div', 'f'), h = el('div', 'h'); h.appendChild(el('span', '', fieldName(x, k))); h.appendChild(btn('复制', '', function () { copy(x.draft[k], this); })); f.appendChild(h); f.appendChild(el('div', 'v', x.draft[k])); t.appendChild(f); });
+    var o = btn(x.platform + ' 已经发出去了', 'ok', function () { if (confirm('确认' + x.platform + '已经发布？')) act(x, 'published', '已发布', [], '已记为发布', null, []); }); o.style.width = '100%'; o.style.marginTop = '12px'; t.appendChild(o);
+    v.appendChild(t);
+  });
   v.appendChild(btn('撤回批准', 'link', function () { opened = ''; act(p, 'reopen', '待审批', [], '已放回待审批'); }));
 }
 
