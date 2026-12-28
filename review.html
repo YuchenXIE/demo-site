@@ -19,7 +19,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
 input,textarea{width:100%;padding:12px;border:1px solid #a89f93;border-radius:12px;background:#fff}
 textarea{min-height:110px;resize:vertical;line-height:1.6}
 .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
-.soft{color:var(--soft);font-size:16px}h1{font-size:26px;margin:0}h2{font-size:23px;line-height:1.35;margin:6px 0 2px}
+.soft{color:var(--soft);font-size:16px;overflow-wrap:anywhere}h1{font-size:26px;margin:0}h2{font-size:23px;line-height:1.35;margin:6px 0 2px}
 header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
 nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px}
 nav button{padding:6px 2px;font-size:16px;border-color:var(--line);line-height:1.25}
@@ -129,7 +129,7 @@ function render() {
       rows.forEach(function (x) {
         var b = btn('', 'row', function () { opened = x.id; shown = ''; render(); scrollTo(0, 0); });
         b.appendChild(el('span', 'chip', x.platform)); if (tab === 'past') b.appendChild(el('span', 'chip plain', x.status));
-        due(b, x); b.appendChild(el('div', '', x.title)); b.appendChild(el('div', 'soft', x.who + ' · ' + x.time)); v.appendChild(b);
+        due(b, x); b.appendChild(el('div', '', x.title)); b.appendChild(el('div', 'soft', (x.sender ? '来自 ' + x.sender.name + ' ' + x.sender.time.slice(5) + '　' : '') + x.status + '：' + x.who + ' ' + x.time.slice(5))); v.appendChild(b);
       });
       if (tab === 'past') (D.hints || []).forEach(function (h) { v.appendChild(el('div', 'note', '「' + h.text + '」在' + h.platform + '已经提过 ' + h.count + ' 次，可以考虑写进标准模板。')); });
     }
@@ -156,12 +156,18 @@ function media(p) {
   }
   return m;
 }
+function from(c, p) {
+  var s = p.sender; if (!s) return;
+  c.appendChild(el('div', 'soft', '发送者：' + s.name + (s.email ? '（' + s.email + '）' : '')));
+  if (s.time) c.appendChild(el('div', 'soft', '发送时间：' + s.time.slice(5) + (s.later ? '，' + s.later.slice(5) + ' 有补充' : '')));
+}
 function fieldName(p, k) { return D.platforms[p.platform][k].replace(/（.*）/, ''); }
 function mine(p) { return (p.status === '待审批' || p.status === '待定') && !(p.status === '待定' && p.who === '会长' && D.role !== 'president'); }
 
 function post(v, p) {
   var c = el('div', 'card'), can = mine(p);
   c.appendChild(el('span', 'chip', p.platform)); due(c, p); c.appendChild(el('h2', '', p.title));
+  from(c, p);
   if (p.note) c.appendChild(el('div', 'note', p.note));
   else if (p.previous && p.reason) c.appendChild(el('div', 'note', p.reason === '直接改字' ? '已保存您改的字。' : '已按意见修改：' + p.reason));
   if (p.media.video || p.media.images.length) c.appendChild(media(p));
@@ -178,6 +184,7 @@ function post(v, p) {
     Object.keys(D.platforms[p.platform]).forEach(function (k) { if (p.previous[k] !== p.draft[k]) { d.appendChild(el('div', 'soft', fieldName(p, k))); d.appendChild(el('pre', '', p.previous[k])); } });
     if (can) d.appendChild(btn('换回上一版', '', function () { stay(p, 'restore', [], '已换回上一版').catch(function () {}); })); t.appendChild(d);
   }
+  if (p.original) { var og = el('details'); og.appendChild(el('summary', '', '会员原文')); og.appendChild(el('pre', 'soft', p.original)); t.appendChild(og); }
   if (p.brief) { var b = el('details'); b.appendChild(el('summary', '', '本次要点')); b.appendChild(el('pre', 'soft', p.brief)); t.appendChild(b); }
   v.appendChild(t);
   if (!can) {

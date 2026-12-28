@@ -106,6 +106,7 @@ function call(fn, args, done) {
     if (session && fn !== 'getDashboard') load();
   });
 }
+function from(s, id) { return s ? s.name + (s.email ? '（' + s.email + '）' : '') + (s.time ? '，' + s.time.slice(5) + ' 发来' : '') : '会员 ' + id; }
 function siteView(title, data, imgSrc, d, changes, imgChanged) {
   var box = el('div'); box.appendChild(el('h3', '', title));
   var s = el('div', 'site');
@@ -133,7 +134,7 @@ function render(d) {
     }
     var c = el('section', 'card');
     c.appendChild(el('h3', 't', it.title));
-    var meta = el('p', 'meta', it.id + ' · 会员 ' + it.member + '　');
+    var meta = el('p', 'meta', it.id + ' · ' + from(it.sender, it.member) + '　');
     meta.appendChild(el('span', 'risk ' + it.risk, '风险：' + it.risk)); c.appendChild(meta);
     c.appendChild(el('div', 'review', 'Claude 的意见：' + it.review));
     var cmp = el('div', 'compare');
@@ -196,7 +197,7 @@ function fillDetail(body, t, d) {
   t.diff.forEach(function (x) { box.appendChild(changeRow(x.name, el('span', '', x.from || '（空）'), el('span', '', x.to), labels)); });
   if (box.childNodes.length) body.appendChild(box);
   body.appendChild(el('div', 'review', 'Claude 的意见（风险：' + t.risk + '）：' + t.review));
-  body.appendChild(el('p', 'meta', '申请人：会员 ' + t.member + (t.who ? '　决定人：' + t.who : '') + (t.note ? '　批语：' + t.note : '')));
+  body.appendChild(el('p', 'meta', '发送者：' + from(t.sender, t.member) + (t.who ? '　决定人：' + t.who : '') + (t.note ? '　批语：' + t.note : '')));
   if (t.status !== '已上线') return;
   if (t.blockedBy) { body.appendChild(el('p', 'meta', '暂时不能撤回：' + t.blockedBy + '。')); return; }
   var u = el('button', '', '撤回这次修改');
