@@ -152,7 +152,8 @@ function render() {
     v.appendChild(top); tab === 'out' ? pack(v, one) : post(v, one); return;
   }
   opened = '';
-  if (!rows.length) v.appendChild(el('div', 'card', { todo: '都看完了。' + (list('later').length ? '还有 ' + list('later').length + ' 份待定。' : ''), later: '没有待定的内容。', out: '没有等待发布的内容。', past: '还没有记录。' }[tab]));
+  var gone = tab === 'past' ? D.dropped || [] : [];
+  if (!rows.length && !gone.length) v.appendChild(el('div', 'card', { todo: '都看完了。' + (list('later').length ? '还有 ' + list('later').length + ' 份待定。' : ''), later: '没有待定的内容。', out: '没有等待发布的内容。', past: '还没有记录。' }[tab]));
   var seen = {};
   rows.forEach(function (x) {
     var g = group(x); if (seen[g]) return; seen[g] = 1;
@@ -169,6 +170,14 @@ function render() {
     v.appendChild(c);
   });
   if (tab === 'todo') status(v);
+  if (gone.length) v.appendChild(el('h2', 'sec', '去掉的'));
+  gone.forEach(function (w) {
+    var c = el('section', 'card'); c.appendChild(el('strong', '', w.title));
+    c.appendChild(el('div', 'soft', w.id + (w.sender ? ' · ' + w.sender : '') + (w.time ? ' · ' + w.time.slice(5) + ' 去掉' : '')));
+    if (w.note) c.appendChild(el('div', '', /^出错：/.test(w.note) ? '当时系统出错了' : '当时缺少：' + w.note));
+    var b = btn('放回「' + w.title + '」', '', function () { this.disabled = true; send('c_undismiss', [w.id]).then(function () { toast('已放回「正在处理」，在「待审批」下面'); load(true); }, function (e) { toast(e.message, '', null, true); load(true); }); });
+    b.style.marginTop = '10px'; c.appendChild(b); v.appendChild(c);
+  });
   if (tab === 'past') (D.hints || []).forEach(function (h) { v.appendChild(el('div', 'note', '「' + h.text + '」在' + h.platform + '已经提过 ' + h.count + ' 次，可以考虑写进标准模板。')); });
 }
 function status(v) {
@@ -183,8 +192,8 @@ function status(v) {
   rows.forEach(function (r) {
     var c = el('section', 'card'); c.appendChild(el('strong', '', r[0])); c.appendChild(el('div', 'soft', r[3])); c.appendChild(el('div', '', r[1]));
     if (r[2]) { var b = btn(r[2][0], '', function () {
-      if (r[2][1] === 'c_dismiss' && !confirm('去掉「' + r[0] + '」？发送者以后还可以重新发来。')) return;
-      this.disabled = true; send(r[2][1], [r[2][2].id]).then(function () { load(true); }, function (e) { toast(e.message, '', null, true); load(true); });
+      if (r[2][1] === 'c_dismiss' && !confirm('去掉「' + r[0] + '」？以后可以在「记录」里放回。')) return;
+      this.disabled = true; send(r[2][1], [r[2][2].id]).then(function () { toast(r[2][1] === 'c_dismiss' ? '已去掉，可以在「记录」里找到' : '已改回原来的视频'); load(true); }, function (e) { toast(e.message, '', null, true); load(true); });
     }); b.style.marginTop = '10px'; c.appendChild(b); }
     v.appendChild(c);
   });
@@ -339,7 +348,7 @@ function load(force) {
   if (!session) return Promise.resolve();
   return send('c_list').then(function (r) {
     if (inflight && !force) return;
-    var key = JSON.stringify([r.posts, r.working, r.phrases, r.role]);
+    var key = JSON.stringify([r.posts, r.working, r.dropped, r.phrases, r.role]);
     if (key === shown) return;
     if (!force && (sheetOpen || document.querySelector('iframe'))) return;    // 正在写字或看视频时不刷新
     D = r; shown = key; render();
