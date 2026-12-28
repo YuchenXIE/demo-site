@@ -38,6 +38,7 @@ nav button[aria-current=true]{background:var(--ink);border-color:var(--ink);colo
 .sheet{position:fixed;inset:0;background:rgba(20,16,12,.5);z-index:5;display:flex;align-items:flex-end}
 .sheet>div{background:var(--bg);width:100%;max-width:600px;margin:0 auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
 .ph{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 12px}.ph button{min-height:44px;padding:4px 14px;font-weight:500;border-radius:99px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 .two{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:12px}
 #toast{position:fixed;left:16px;right:16px;bottom:200px;max-width:568px;margin:0 auto;background:#2b2622;color:#fff;border-radius:12px;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:4}
 #toast button{background:none;border:0;color:#ffd978;min-height:40px}#toast.bad{background:#8c1d13}
@@ -91,7 +92,9 @@ function send(fn, args) {
 }
 
 /* 先更新画面，再在后台保存，不让会长等 */
-function act(p, fn, status, args, message, undo) {
+function siblings(p) { return D.posts.filter(function (x) { return x !== p && group(x) === group(p) && ['待审批', '待定', '待发布'].indexOf(x.status) >= 0; }); }
+function act(p, fn, status, args, message, undo, mates) {
+  mates = mates || []; var were = mates.map(function (x) { return x.status; }); mates.forEach(function (x) { x.status = status; });
   var old = p.status, version = p.version, after = tab === 'todo' && opened === p.id ? nextOf(p) : '';
   if (status) p.status = status;
   if (tab === 'todo') opened = after; else if (tab === 'later') opened = '';
@@ -99,7 +102,7 @@ function act(p, fn, status, args, message, undo) {
   if (message) toast(message, undo ? '撤销' : '', undo);
   inflight++;
   var job = send('c_' + fn, [p.id, version].concat(args || [])).then(function (r) { inflight--; load(); return r; }, function (e) {
-    inflight--; p.status = old; if (old === '待审批' && tab === 'todo') opened = p.id; shown = ''; toast(e.message, '', null, true); load(true); throw e; });
+    inflight--; p.status = old; mates.forEach(function (x, i) { x.status = were[i]; }); if (old === '待审批' && tab === 'todo') opened = p.id; shown = ''; toast(e.message, '', null, true); load(true); throw e; });
   job.catch(function () {}); return job;
 }
 function list(t) {
@@ -108,6 +111,7 @@ function list(t) {
   }).sort(function (a, b) { return t === 'todo' ? (a.deadline || '9') < (b.deadline || '9') ? -1 : (a.deadline || '9') > (b.deadline || '9') ? 1 : 0 : 0; });
 }
 /* 批完一份，先看同一条内容的其他平台，再看列表里的下一份 */
+function byHand(p) { return p.reason === '直接改字' || p.reason.indexOf('和' + p.platform + '保持一致') === 0; }
 function group(p) { return p.id.replace(/-\d+$/, ''); }
 function nextOf(p) {
   var l = list('todo'), i = l.indexOf(p), rest = l.slice(i + 1).concat(l.slice(0, Math.max(i, 0))).filter(function (x) { return x !== p; });
@@ -147,7 +151,7 @@ function render() {
     mates.forEach(function (y) {
       var b = btn('', 'line', function () { go(y.id); }), t = y.draft.title || y.draft.caption || y.draft.text || '';
       b.appendChild(el('span', 'chip', y.platform));
-      b.appendChild(el('span', 'one', (tab === 'past' ? y.status + '　' : '') + (y.reason && y.reason !== '直接改字' && tab === 'todo' ? '已改　' : '') + t));
+      b.appendChild(el('span', 'one', (tab === 'past' ? y.status + '　' : '') + (y.reason && !byHand(y) && tab === 'todo' ? '已改　' : '') + t));
       b.appendChild(el('span', 'soft', '›')); c.appendChild(b);
     });
     v.appendChild(c);
@@ -160,8 +164,9 @@ function status(v) {
   if (!busy.length && !D.working.length) return;
   var c = el('div', 'card'); c.appendChild(el('strong', '', '正在处理'));
   busy.forEach(function (p) { c.appendChild(el('div', 'soft', p.platform + '「' + p.title + '」正在按意见修改，改好会排回来')); });
-  D.working.forEach(function (w) { c.appendChild(el('div', 'soft', '「' + w.title + '」' + ({ '生成中': 'Claude 正在写稿', '待补充': '等成员补材料：' + w.note, '出错': '出错了，管理员会处理' }[w.status])));
-    if (w.status !== '生成中') c.appendChild(btn('不等了，去掉这条', 'link', function () { if (!confirm('去掉「' + w.title + '」？会员以后还可以重新发来。')) return; this.disabled = true; send('c_dismiss', [w.id]).then(function () { load(true); }, function (e) { toast(e.message, '', null, true); load(true); }); }));
+  D.working.forEach(function (w) { c.appendChild(el('div', 'soft', '「' + w.title + '」' + ({ '生成中': 'Claude 正在写稿', '待补充': '等成员补材料：' + w.note, '出错': '出错了，管理员会处理', '等新视频': '已请发送者换视频：' + w.note }[w.status])));
+    if (w.status === '等新视频') c.appendChild(btn('不等了，用原来的视频', 'link', function () { this.disabled = true; send('c_keepVideo', [w.id]).then(function () { load(true); }, function (e) { toast(e.message, '', null, true); load(true); }); }));
+    else if (w.status !== '生成中') c.appendChild(btn('不等了，去掉这条', 'link', function () { if (!confirm('去掉「' + w.title + '」？会员以后还可以重新发来。')) return; this.disabled = true; send('c_dismiss', [w.id]).then(function () { load(true); }, function (e) { toast(e.message, '', null, true); load(true); }); }));
   });
   v.appendChild(c);
 }
@@ -191,7 +196,7 @@ function post(v, p) {
   c.appendChild(el('span', 'chip', p.platform)); due(c, p); c.appendChild(el('h2', '', p.title));
   from(c, p);
   if (p.note) c.appendChild(el('div', 'note', p.note));
-  else if (p.previous && p.reason) c.appendChild(el('div', 'note', p.reason === '直接改字' ? '已保存您改的字。' : '已按意见修改：' + p.reason));
+  else if (p.previous && p.reason) c.appendChild(el('div', 'note', byHand(p) ? '已保存您改的字。' : '文案已按意见修改：' + p.reason + (p.media.video ? '（视频画面没有变）' : '')));
   if (p.media.video || p.media.images.length) c.appendChild(media(p));
   v.appendChild(c);
   var t = el('div', 'card');
@@ -228,7 +233,7 @@ function post(v, p) {
 }
 /* 改字、换回旧版：留在这一份，等结果 */
 function stay(p, fn, args, message) {
-  toast('正在保存…'); inflight++;
+  toast(fn === 'edit' && siblings(p).length ? '正在保存，并修改其他平台，大约半分钟…' : '正在保存…'); clearTimeout(timer); inflight++;
   return send('c_' + fn, [p.id, p.version].concat(args)).then(function () { inflight--; shown = ''; closeSheet(); toast(message); return load(true); },
     function (e) { inflight--; toast(e.message, '', null, true); throw e; });
 }
@@ -236,21 +241,33 @@ function stay(p, fn, args, message) {
 /* ---- 弹出的输入框 ---- */
 function openSheet(title) { var s = $('sheet'), b = el('div'); s.textContent = ''; s.hidden = false; sheetOpen = true; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', title); b.appendChild(el('h2', '', title)); s.appendChild(b); s.onclick = function (e) { if (e.target === s) closeSheet(); }; return b; }
 function closeSheet() { $('sheet').hidden = true; sheetOpen = false; }
+function together(b, p) {
+  var names = siblings(p).map(function (x) { return x.platform; });
+  var l = el('p', 'soft', names.length ? '会同时改：' + [p.platform].concat(names).join('、') : ''); l.hidden = !names.length; b.appendChild(l); return l;
+}
 function actions(b, text, fn) { var r = el('div', 'two'); r.appendChild(btn('取消', '', closeSheet)); var o = btn(text, 'ok', fn); r.appendChild(o); b.appendChild(r); return o; }
 function feedback(p) {
-  var key = 'draft_' + p.id, b = openSheet('想怎么改？'), ph = el('div', 'ph'), t = el('textarea');
-  t.placeholder = '写一句就行，例如：标题短一点'; t.value = store(key); t.setAttribute('aria-label', '修改意见'); t.maxLength = 1000; t.oninput = function () { store(key, t.value); };
+  var key = 'draft_' + p.id, b = openSheet('想怎么改？'), seg = el('div', 'seg'), tip = el('p', 'soft'), video = false, ph = el('div', 'ph'), t = el('textarea');
+  t.placeholder = '写一句就行，例如：标题短一点'; t.value = store(key); t.setAttribute('aria-label', '修改意见'); t.maxLength = 1000; t.oninput = function () { store(key, t.value); hint(); };
+  function hint() { tip.textContent = video ? 'Claude 改不了视频画面。会把您的意见发邮件给发送者，请他换一个新视频，文案保留。' : p.media.video && /视频|画面|字幕|片头|片尾|配乐|音乐|镜头|剪/.test(t.value) ? '这里只改文案。要改视频里的画面或字，请点上面的「改视频」。' : ''; tip.hidden = !tip.textContent; }
   D.phrases.forEach(function (x) { ph.appendChild(btn(x, '', function () { t.value += (t.value && !/[，。；\s]$/.test(t.value) ? '，' : '') + x; t.oninput(); t.focus(); })); });
-  b.appendChild(ph); b.appendChild(t);
-  actions(b, '交给 Claude 改', function () {
+  if (p.media.video) {
+    ['改文案', '改视频'].forEach(function (x, i) { var o = btn(x, '', function () { video = !!i; seg.childNodes.forEach(function (n, j) { n.setAttribute('aria-pressed', j === i); }); ph.hidden = video; c.hidden = video || !c.textContent; o2.textContent = video ? '发给发送者' : '交给 Claude 改'; t.placeholder = video ? '例如：片头的字改成「招募志愿者们」' : '写一句就行，例如：标题短一点'; hint(); t.focus(); }); o.setAttribute('aria-pressed', !i); seg.appendChild(o); });
+    b.appendChild(seg);
+  }
+  b.appendChild(ph); b.appendChild(t); b.appendChild(tip); hint();
+  var c = together(b, p);
+  var o2 = actions(b, '交给 Claude 改', function () {
     var x = t.value.trim(); if (!x) { t.focus(); return; }
-    closeSheet(); act(p, 'revise', '修改中', [x], '正在修改，改好会排回来。').then(function () { store(key, ''); }, function () {});
+    closeSheet(); var m = siblings(p);
+    act(p, video ? 'video' : 'revise', video ? '等新视频' : '修改中', [x], video ? '已发邮件给发送者，新视频来了会排回来。' : m.length ? '几个平台一起改，改好会排回来。' : '正在修改，改好会排回来。', null, m).then(function () { store(key, ''); }, function () {});
   });
   t.focus();
 }
 function editField(p, k) {
   var b = openSheet('改' + fieldName(p, k)), t = el('textarea'); t.value = p.draft[k]; t.setAttribute('aria-label', fieldName(p, k)); if (t.value.length > 60) t.style.minHeight = '45vh'; b.appendChild(t);
-  actions(b, '保存', function () { var x = {}; x[k] = t.value.trim(); if (!x[k] || x[k] === p.draft[k]) { closeSheet(); return; } var o = this; o.disabled = true; stay(p, 'edit', [x], '已保存').catch(function () { o.disabled = false; }); });
+  var c = together(b, p);
+  actions(b, '保存', function () { var x = {}; x[k] = t.value.trim(); if (!x[k] || x[k] === p.draft[k]) { closeSheet(); return; } var o = this; o.disabled = true; stay(p, 'edit', [x], c.textContent ? '已保存，其他平台也改好了' : '已保存').catch(function () { o.disabled = false; }); });
   t.focus();
 }
 function promptSheet(p) {
