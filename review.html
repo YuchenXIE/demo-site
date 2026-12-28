@@ -34,11 +34,12 @@ nav button[aria-current=true]{background:var(--ink);border-color:var(--ink);colo
 .f .v{white-space:pre-wrap;overflow-wrap:anywhere}.f.title .v{font-size:21px;font-weight:700}
 .note{background:#fbf1d8;border-radius:12px;padding:10px 14px;margin:12px 0}
 .bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));z-index:3}
-.bar>div{max-width:568px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:10px}.bar .ok{grid-column:1/-1;min-height:56px;font-size:21px}
+.bar>div{max-width:568px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.bar .no{color:var(--red)}.bar .ok{grid-column:1/-1;min-height:56px;font-size:21px}
 .sheet{position:fixed;inset:0;background:rgba(20,16,12,.5);z-index:5;display:flex;align-items:flex-end}
 .sheet>div{background:var(--bg);width:100%;max-width:600px;margin:0 auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
 .ph{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 12px}.ph button{min-height:44px;padding:4px 14px;font-weight:500;border-radius:99px}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.bad2{background:var(--red);border-color:var(--red);color:#fff}
 .sec{font-size:17px;margin:22px 0 8px}
 .two{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:12px}
 #toast{position:fixed;left:16px;right:16px;bottom:200px;max-width:568px;margin:0 auto;background:#2b2622;color:#fff;border-radius:12px;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:4}
@@ -96,7 +97,7 @@ function send(fn, args) {
 function siblings(p) { return D.posts.filter(function (x) { return x !== p && group(x) === group(p) && kind(x) === kind(p) && ['待审批', '待定', '待发布'].indexOf(x.status) >= 0; }); }
 function act(p, fn, status, args, message, undo, mates) {
   // 批准、待定、不发：同一个视频的几个平台一起
-  if (!mates) { mates = unit(p).filter(function (x) { return x !== p; }); var seen = {}; unit(p).forEach(function (x) { seen[x.id] = x.version; }); args = [seen]; }
+  if (!mates) { mates = unit(p).filter(function (x) { return x !== p; }); var seen = {}; unit(p).forEach(function (x) { seen[x.id] = x.version; }); args = [seen].concat(args || []); }
   var were = mates.map(function (x) { return x.status; }); mates.forEach(function (x) { x.status = status; });
   var old = p.status, version = p.version, after = tab === 'todo' && opened === p.id ? nextOf(p) : '';
   if (status) p.status = status;
@@ -111,7 +112,7 @@ function act(p, fn, status, args, message, undo, mates) {
 /* 页面只分「视频」和「公众号」：视频号和 Instagram 用同一个视频，合成一份 */
 function kind(p) { return p.platform === '公众号' ? '公众号' : '视频'; }
 function group(p) { return p.id.replace(/-\d+$/, ''); }
-function stage(p) { return { '待审批': 'open', '待定': 'open', '待发布': 'out', '已发布': 'past', '不发了': 'past' }[p.status] || 'busy'; }
+function stage(p) { return { '待审批': 'open', '待定': 'open', '待发布': 'out', '已发布': 'past', '不发了': 'past', '已驳回': 'past' }[p.status] || 'busy'; }
 function team(p) { return D.posts.filter(function (x) { return group(x) === group(p) && kind(x) === kind(p); }); }
 function unit(p) { return team(p).filter(function (x) { return stage(x) === stage(p); }); }
 function head(p) { var u = unit(p); return u.filter(function (x) { return x.status === '待审批'; })[0] || u[0]; }
@@ -172,15 +173,15 @@ function render() {
 }
 function status(v) {
   var seen = {}, rows = [];
-  D.posts.forEach(function (p) { var k = group(p) + kind(p); if (p.status !== '修改中' || seen[k]) return; seen[k] = 1; rows.push([p.title, kind(p) + '的文案正在按意见修改，改好会排回来']); });
+  D.posts.forEach(function (p) { var k = group(p) + kind(p); if (p.status !== '修改中' || seen[k]) return; seen[k] = 1; rows.push([p.title, kind(p) + '的文案正在按意见修改，改好会排回来', null, group(p) + (p.sender ? ' · ' + p.sender.name : '')]); });
   D.working.forEach(function (w) {
     rows.push([w.title, { '生成中': 'Claude 正在写稿', '待补充': '等发送者补材料：' + w.note, '出错': '出错了，管理员会处理', '等新视频': '已请发送者换视频：' + w.note }[w.status],
-      w.status === '等新视频' ? ['不等新视频，用原来的', 'c_keepVideo', w] : w.status !== '生成中' ? ['去掉「' + w.title + '」', 'c_dismiss', w] : null]);
+      w.status === '等新视频' ? ['不等新视频，用原来的', 'c_keepVideo', w] : w.status !== '生成中' ? ['去掉「' + w.title + '」', 'c_dismiss', w] : null, w.id + (w.sender ? ' · ' + w.sender : '')]);
   });
   if (!rows.length) return;
   v.appendChild(el('h2', 'sec', '正在处理'));
   rows.forEach(function (r) {
-    var c = el('section', 'card'); c.appendChild(el('strong', '', r[0])); c.appendChild(el('div', 'soft', r[1]));
+    var c = el('section', 'card'); c.appendChild(el('strong', '', r[0])); c.appendChild(el('div', 'soft', r[3])); c.appendChild(el('div', '', r[1]));
     if (r[2]) { var b = btn(r[2][0], '', function () {
       if (r[2][1] === 'c_dismiss' && !confirm('去掉「' + r[0] + '」？发送者以后还可以重新发来。')) return;
       this.disabled = true; send(r[2][1], [r[2][2].id]).then(function () { load(true); }, function (e) { toast(e.message, '', null, true); load(true); });
@@ -190,7 +191,7 @@ function status(v) {
 }
 function outcome(p) { var u = unit(p); return u.every(function (x) { return x.status === p.status; }) ? p.status : u.map(function (x) { return x.platform + x.status; }).join('，'); }
 /* 视频只放一次：公众号那份不重复显示 */
-function hasVideo(p) { return !!p.media.video && (kind(p) === '视频' || !D.posts.some(function (x) { return group(x) === group(p) && kind(x) === '视频'; })); }
+function hasVideo(p) { return !!p.media.video && (kind(p) === '视频' || !D.posts.some(function (x) { return group(x) === group(p) && kind(x) === '视频' && stage(x) !== 'past'; })); }
 function due(box, p) { if (p.deadline && ['待审批', '待定', '待发布'].indexOf(p.status) >= 0) box.appendChild(el('span', 'chip warn', p.late ? '已过期 ' + p.deadline.slice(5) : '最晚 ' + p.deadline.slice(5))); }
 function thumb(id) { return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w1000'; }
 function media(p) {
@@ -217,7 +218,7 @@ function post(v, p) {
   c.appendChild(el('span', 'chip', kind(p))); due(c, p); c.appendChild(el('h2', '', p.title));
   from(c, p);
   var notes = unit(p).map(function (x) { return x.note; }).filter(function (x, i, l) { return x && l.indexOf(x) === i; });
-  if (notes.length) c.appendChild(el('div', 'note', notes.join('\n')));
+  if (notes.length) c.appendChild(el('div', 'note', (p.status === '已驳回' ? '驳回原因：' : '') + notes.join('\n')));
   else if (p.previous && p.reason) c.appendChild(el('div', 'note', byHand(p) ? '已保存您改的字。' : '文案已按意见修改：' + p.reason.replace(/^和(视频号|Instagram)保持一致/, '和视频保持一致') + (p.media.video ? '（视频画面没有变）' : '')));
   if (p.media.video || p.media.images.length) c.appendChild(media(p));
   if (p.media.video && !hasVideo(p)) c.appendChild(el('div', 'soft', '用的是「视频」那份里的同一个视频。'));
@@ -242,7 +243,7 @@ function post(v, p) {
   v.appendChild(t);
   if (!can) {
     if (p.status === '待定') v.appendChild(el('p', 'soft', '会长标了待定，要等她决定。'));
-    if (p.status === '不发了') v.appendChild(btn('重新审批', '', function () { var q = unit(p).filter(function (x) { return x.status === '不发了'; }), seen = {}; q.forEach(function (x) { seen[x.id] = x.version; }); act(p, 'reopen', '待审批', [seen], '已放回待审批', null, q.filter(function (x) { return x !== p; })); }));
+    if (p.status === '不发了' || p.status === '已驳回') v.appendChild(btn('重新审批', '', function () { var q = unit(p).filter(function (x) { return x.status === p.status; }), seen = {}; q.forEach(function (x) { seen[x.id] = x.version; }); act(p, 'reopen', '待审批', [seen], '已放回待审批', null, q.filter(function (x) { return x !== p; })); }));
     return;
   }
   var low = el('p'); low.appendChild(btn('这份不发了', 'link', function () { if (confirm('确定「' + p.title + '」的' + (kind(p) === '视频' ? '视频' : '公众号文章') + '不发了吗？')) act(p, 'drop', '不发了', [], '已标为不发'); }));
@@ -255,6 +256,7 @@ function post(v, p) {
   g.appendChild(btn('修改', '', function () { feedback(p); }));
   if (p.status === '待审批') g.appendChild(btn('待定', '', function () { act(p, 'pending', '待定', [], '已放到待定'); }));
   else g.appendChild(btn('先放着', '', function () { go(''); }));
+  g.appendChild(btn('驳回', 'no', function () { rejectSheet(p); }));
   bar.appendChild(g);
 }
 /* 改字、换回旧版：留在这一份，等结果 */
@@ -271,18 +273,30 @@ function actions(b, text, fn) { var r = el('div', 'two'); r.appendChild(btn('取
 function feedback(p) {
   var key = 'draft_' + p.id, b = openSheet('想怎么改？'), seg = el('div', 'seg'), tip = el('p', 'soft'), video = false, ph = el('div', 'ph'), t = el('textarea');
   t.placeholder = '写一句就行，例如：标题短一点'; t.value = store(key); t.setAttribute('aria-label', '修改意见'); t.maxLength = 1000; t.oninput = function () { store(key, t.value); hint(); };
-  function hint() { tip.textContent = video ? 'Claude 改不了视频画面。会把您的意见发邮件给发送者，请他换一个新视频，文案保留。' : p.media.video && /视频|画面|字幕|片头|片尾|配乐|音乐|镜头|剪/.test(t.value) ? '这里只改文案。要改视频里的画面或字，请' + (hasVideo(p) ? '点上面的「改视频」。' : '到「视频」那份里点「修改」。') : ''; tip.hidden = !tip.textContent; }
+  function hint() { tip.textContent = video ? '「发给发送者」会把您的意见发邮件给对方，请他换一个新视频，文案保留。' : p.media.video && /视频|画面|字幕|片头|片尾|配乐|音乐|镜头|剪/.test(t.value) ? '这里只改文案。要改视频里的画面或字，请' + (hasVideo(p) ? '点上面的「改视频」。' : '到「视频」那份里点「修改」。') : ''; tip.hidden = !tip.textContent; }
   D.phrases.forEach(function (x) { ph.appendChild(btn(x, '', function () { t.value += (t.value && !/[，。；\s]$/.test(t.value) ? '，' : '') + x; t.oninput(); t.focus(); })); });
   if (hasVideo(p)) {
-    ['改文案', '改视频'].forEach(function (x, i) { var o = btn(x, '', function () { video = !!i; seg.childNodes.forEach(function (n, j) { n.setAttribute('aria-pressed', j === i); }); ph.hidden = video; o2.textContent = video ? '发给发送者' : '交给 Claude 改'; t.placeholder = video ? '例如：片头的字改成「招募志愿者们」' : '写一句就行，例如：标题短一点'; hint(); t.focus(); }); o.setAttribute('aria-pressed', !i); seg.appendChild(o); });
+    ['改文案', '改视频'].forEach(function (x, i) { var o = btn(x, '', function () { video = !!i; seg.childNodes.forEach(function (n, j) { n.setAttribute('aria-pressed', j === i); }); ph.hidden = video; ai.hidden = !video; off.hidden = true; o2.textContent = video ? '发给发送者' : '交给 Claude 改'; t.placeholder = video ? '例如：片头的字改成「招募志愿者们」' : '写一句就行，例如：标题短一点'; hint(); t.focus(); }); o.setAttribute('aria-pressed', !i); seg.appendChild(o); });
     b.appendChild(seg);
   }
   b.appendChild(ph); b.appendChild(t); b.appendChild(tip); hint();
+  // 接上剪辑程序后，把这里换成真正的调用
+  var off = el('div', 'note', '「Claude 改视频」需要连接剪辑程序，目前还没有连接。您写的意见还在，可以先点「发给发送者」。'), ai = btn('让 Claude 改视频', '', function () { off.hidden = false; off.scrollIntoView({ block: 'nearest' }); });
+  ai.style.cssText = 'width:100%;margin-top:8px'; ai.hidden = off.hidden = true; off.setAttribute('role', 'status'); b.appendChild(off); b.appendChild(ai);
   var o2 = actions(b, '交给 Claude 改', function () {
     var x = t.value.trim(); if (!x) { t.focus(); return; }
     closeSheet(); var m = siblings(p);
     act(p, video ? 'video' : 'revise', video ? '等新视频' : '修改中', [x], video ? '已发邮件给发送者，新视频来了会排回来。' : '正在修改，改好会排回来。', null, m).then(function () { store(key, ''); }, function () {});
   });
+  t.focus();
+}
+function rejectSheet(p) {
+  var mail = p.sender && p.sender.time, b = openSheet('驳回这份' + (kind(p) === '视频' ? '视频' : '公众号文章')), ph = el('div', 'ph'), t = el('textarea');
+  b.appendChild(el('p', 'soft', mail ? '原因会发邮件给发送者。对方改好后回信，会重新排到待审批。' : '这条不是邮件发来的，系统通知不了发送者，请另外告诉对方。'));
+  t.placeholder = '写一句原因'; t.setAttribute('aria-label', '驳回原因'); t.maxLength = 500;
+  ['画面不清楚', '内容不合适', '信息有误', '和之前的重复'].forEach(function (x) { ph.appendChild(btn(x, '', function () { t.value += (t.value && !/[，。；\s]$/.test(t.value) ? '，' : '') + x; t.focus(); })); });
+  b.appendChild(ph); b.appendChild(t);
+  actions(b, '驳回', function () { var x = t.value.trim(); if (!x) { t.focus(); toast('请写一句原因，或点一个上面的', '', null, true); return; } closeSheet(); act(p, 'reject', '已驳回', [x], mail ? '已驳回，原因已发给发送者' : '已驳回，请另外告诉发送者'); }).className = 'bad2';
   t.focus();
 }
 function editField(p, k) {
