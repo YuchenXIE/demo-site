@@ -42,6 +42,10 @@ nav button[aria-current=true]{background:var(--ink);border-color:var(--ink);colo
 #toast{position:fixed;left:16px;right:16px;bottom:200px;max-width:568px;margin:0 auto;background:#2b2622;color:#fff;border-radius:12px;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:4}
 #toast button{background:none;border:0;color:#ffd978;min-height:40px}#toast.bad{background:#8c1d13}
 .row{display:block;width:100%;text-align:left;font-weight:400;margin-bottom:10px;border-color:var(--line);padding:12px 16px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.top .link:disabled{color:var(--soft)}
+.gt{font-size:20px;margin-right:8px}.mini{float:right;width:84px;height:60px;object-fit:cover;border-radius:10px;margin:0 0 8px 10px}
+.line{display:flex;align-items:center;gap:6px;width:100%;clear:both;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0;font-weight:400;text-align:left;min-height:56px}
+.line:first-of-type{margin-top:10px}.line .chip{flex:none;min-width:92px;text-align:center}.one{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 details{margin-top:10px}summary{cursor:pointer;color:#2a5699;padding:8px 0}pre{white-space:pre-wrap;font:inherit;margin:0;overflow-wrap:anywhere}
 #login label{display:block;font-weight:600;margin:14px 0 4px}#login button{width:100%;margin-top:20px}
 a.btn{display:block;text-align:center;padding:12px;border-radius:12px;border:1px solid #a89f93;color:var(--ink);font-weight:600;text-decoration:none;background:#fff}
@@ -65,7 +69,7 @@ a.btn{display:block;text-align:center;padding:12px;border-radius:12px;border:1px
 <div id="sheet" class="sheet" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-var api = '', session = null, D = null, tab = 'todo', current = '', opened = '', sheetOpen = false, inflight = 0, timer = 0, shown = '';
+var api = '', session = null, D = null, tab = 'todo', opened = '', sheetOpen = false, inflight = 0, timer = 0, shown = '';
 try { session = JSON.parse(sessionStorage.getItem('admin')); } catch (e) {}
 function $(id) { return document.getElementById(id); }
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -88,14 +92,14 @@ function send(fn, args) {
 
 /* 先更新画面，再在后台保存，不让会长等 */
 function act(p, fn, status, args, message, undo) {
-  var old = p.status, version = p.version;
+  var old = p.status, version = p.version, after = tab === 'todo' && opened === p.id ? nextOf(p) : '';
   if (status) p.status = status;
-  if (tab === 'todo' || tab === 'later') { opened = ''; next(p.id); }
+  if (tab === 'todo') opened = after; else if (tab === 'later') opened = '';
   shown = ''; render(); scrollTo(0, 0);
   if (message) toast(message, undo ? '撤销' : '', undo);
   inflight++;
   var job = send('c_' + fn, [p.id, version].concat(args || [])).then(function (r) { inflight--; load(); return r; }, function (e) {
-    inflight--; p.status = old; if (old === '待审批') current = p.id; shown = ''; toast(e.message, '', null, true); load(true); throw e; });
+    inflight--; p.status = old; if (old === '待审批' && tab === 'todo') opened = p.id; shown = ''; toast(e.message, '', null, true); load(true); throw e; });
   job.catch(function () {}); return job;
 }
 function list(t) {
@@ -103,7 +107,14 @@ function list(t) {
     return t === 'todo' ? p.status === '待审批' : t === 'later' ? p.status === '待定' : t === 'out' ? p.status === '待发布' : p.status === '已发布' || p.status === '不发了';
   }).sort(function (a, b) { return t === 'todo' ? (a.deadline || '9') < (b.deadline || '9') ? -1 : (a.deadline || '9') > (b.deadline || '9') ? 1 : 0 : 0; });
 }
-function next(id) { var l = list('todo').filter(function (p) { return p.id !== id; }); current = l.length ? l[0].id : ''; }
+/* 批完一份，先看同一条内容的其他平台，再看列表里的下一份 */
+function group(p) { return p.id.replace(/-\d+$/, ''); }
+function nextOf(p) {
+  var l = list('todo'), i = l.indexOf(p), rest = l.slice(i + 1).concat(l.slice(0, Math.max(i, 0))).filter(function (x) { return x !== p; });
+  var same = rest.filter(function (x) { return group(x) === group(p); });
+  return (same[0] || rest[0] || { id: '' }).id;
+}
+function go(id) { opened = id; shown = ''; render(); scrollTo(0, 0); }
 function byId(id) { return D.posts.filter(function (p) { return p.id === id; })[0]; }
 
 function render() {
@@ -113,27 +124,36 @@ function render() {
     var n = list(x[0]).length, b = btn(x[1] + (x[0] !== 'past' ? ' ' + n : ''), '', function () { tab = x[0]; opened = ''; shown = ''; render(); scrollTo(0, 0); });
     b.setAttribute('aria-current', tab === x[0]); nav.appendChild(b);
   });
-  if (tab === 'todo') {
-    var l = list('todo'), p = l.filter(function (x) { return x.id === current; })[0] || l[0];
-    if (p) { current = p.id; v.appendChild(el('p', 'soft', '第 ' + (l.indexOf(p) + 1) + ' 份，共 ' + l.length + ' 份')); post(v, p); }
-    else v.appendChild(el('div', 'card', '都看完了。' + (list('later').length ? '还有 ' + list('later').length + ' 份待定。' : '')));
-    status(v);
-  } else {
-    var one = opened && byId(opened);
-    if (one && list(tab).indexOf(one) >= 0) {
-      v.appendChild(btn('‹ 返回列表', 'link', function () { opened = ''; shown = ''; render(); }));
-      tab === 'out' ? pack(v, one) : post(v, one);
-    } else {
-      var rows = list(tab); opened = '';
-      if (!rows.length) v.appendChild(el('div', 'card', { later: '没有待定的内容。', out: '没有等待发布的内容。', past: '还没有记录。' }[tab]));
-      rows.forEach(function (x) {
-        var b = btn('', 'row', function () { opened = x.id; shown = ''; render(); scrollTo(0, 0); });
-        b.appendChild(el('span', 'chip', x.platform)); if (tab === 'past') b.appendChild(el('span', 'chip plain', x.status));
-        due(b, x); b.appendChild(el('div', '', x.title)); b.appendChild(el('div', 'soft', (x.sender ? '来自 ' + x.sender.name + ' ' + x.sender.time.slice(5) + '　' : '') + x.status + '：' + x.who + ' ' + x.time.slice(5))); v.appendChild(b);
-      });
-      if (tab === 'past') (D.hints || []).forEach(function (h) { v.appendChild(el('div', 'note', '「' + h.text + '」在' + h.platform + '已经提过 ' + h.count + ' 次，可以考虑写进标准模板。')); });
+  var rows = list(tab), one = opened && byId(opened);
+  if (one && rows.indexOf(one) >= 0) {
+    var n = rows.indexOf(one), top = el('div', 'top');
+    top.appendChild(btn('‹ 列表', 'link', function () { go(''); }));
+    if (rows.length > 1) {
+      var step = el('div'); step.appendChild(el('span', 'soft', (n + 1) + ' / ' + rows.length + ' '));
+      [['上一份', n - 1], ['下一份', n + 1]].forEach(function (x) { var b = btn(x[0], 'link', function () { go(rows[x[1]].id); }); b.disabled = !rows[x[1]]; step.appendChild(b); });
+      top.appendChild(step);
     }
+    v.appendChild(top); tab === 'out' ? pack(v, one) : post(v, one); return;
   }
+  opened = '';
+  if (!rows.length) v.appendChild(el('div', 'card', { todo: '都看完了。' + (list('later').length ? '还有 ' + list('later').length + ' 份待定。' : ''), later: '没有待定的内容。', out: '没有等待发布的内容。', past: '还没有记录。' }[tab]));
+  var seen = {};
+  rows.forEach(function (x) {
+    var g = group(x); if (seen[g]) return; seen[g] = 1;
+    var c = el('section', 'card'), mates = rows.filter(function (y) { return group(y) === g; }), info = x.sender;
+    if (x.media.images.length) { var i = el('img', 'mini'); i.src = thumb(x.media.images[0]); i.alt = ''; i.referrerPolicy = 'no-referrer'; i.onerror = function () { i.remove(); }; c.appendChild(i); }
+    c.appendChild(el('strong', 'gt', x.title)); due(c, x);
+    c.appendChild(el('div', 'soft', (info ? info.name + (info.time ? ' · ' + info.time.slice(5) + ' 发来' : '') + ' · ' : '') + g));
+    mates.forEach(function (y) {
+      var b = btn('', 'line', function () { go(y.id); }), t = y.draft.title || y.draft.caption || y.draft.text || '';
+      b.appendChild(el('span', 'chip', y.platform));
+      b.appendChild(el('span', 'one', (tab === 'past' ? y.status + '　' : '') + (y.reason && y.reason !== '直接改字' && tab === 'todo' ? '已改　' : '') + t));
+      b.appendChild(el('span', 'soft', '›')); c.appendChild(b);
+    });
+    v.appendChild(c);
+  });
+  if (tab === 'todo') status(v);
+  if (tab === 'past') (D.hints || []).forEach(function (h) { v.appendChild(el('div', 'note', '「' + h.text + '」在' + h.platform + '已经提过 ' + h.count + ' 次，可以考虑写进标准模板。')); });
 }
 function status(v) {
   var busy = D.posts.filter(function (p) { return p.status === '修改中'; });
@@ -197,17 +217,17 @@ function post(v, p) {
   v.appendChild(low);
   var bar = $('bar'), g = el('div'); bar.textContent = ''; bar.hidden = false;
   g.appendChild(btn('批准', 'ok', function () {
-    var job = act(p, 'approve', '待发布', [], p.platform + '已批准', function () { job.then(function () { p.status = '待发布'; act(p, 'reopen', '待审批', [], '已放回待审批').then(function () { current = p.id; }, function () {}); }, function () {}); });
+    var job = act(p, 'approve', '待发布', [], p.platform + '已批准', function () { job.then(function () { var q = byId(p.id) || p; q.status = '待发布'; tab = 'todo'; opened = ''; act(q, 'reopen', '待审批', [], '已放回待审批').then(function () {}, function () {}); go(q.id); }, function () {}); });
   }));
   g.appendChild(btn('修改', '', function () { feedback(p); }));
   if (p.status === '待审批') g.appendChild(btn('待定', '', function () { act(p, 'pending', '待定', [], '已放到待定'); }));
-  else g.appendChild(btn('先放着', '', function () { opened = ''; shown = ''; render(); }));
+  else g.appendChild(btn('先放着', '', function () { go(''); }));
   bar.appendChild(g);
 }
 /* 改字、换回旧版：留在这一份，等结果 */
 function stay(p, fn, args, message) {
   toast('正在保存…'); inflight++;
-  return send('c_' + fn, [p.id, p.version].concat(args)).then(function () { inflight--; current = p.id; shown = ''; closeSheet(); toast(message); return load(true); },
+  return send('c_' + fn, [p.id, p.version].concat(args)).then(function () { inflight--; shown = ''; closeSheet(); toast(message); return load(true); },
     function (e) { inflight--; toast(e.message, '', null, true); throw e; });
 }
 
