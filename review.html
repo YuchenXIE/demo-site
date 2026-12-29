@@ -40,6 +40,7 @@ nav button[aria-current=true]{background:var(--ink);border-color:var(--ink);colo
 .ph{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 12px}.ph button{min-height:44px;padding:4px 14px;font-weight:500;border-radius:99px}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 .bad2{background:var(--red);border-color:var(--red);color:#fff}
+.uses{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.uses button:only-child{grid-column:1/-1}
 .sec{font-size:17px;margin:22px 0 8px}
 .two{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:12px}
 #toast{position:fixed;left:16px;right:16px;bottom:200px;max-width:568px;margin:0 auto;background:#2b2622;color:#fff;border-radius:12px;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:4}
@@ -169,7 +170,7 @@ function render() {
     });
     v.appendChild(c);
   });
-  if (tab === 'todo') status(v);
+  if (tab === 'todo') { unsure(v); status(v); }
   if (gone.length) v.appendChild(el('h2', 'sec', '去掉的'));
   gone.forEach(function (w) {
     var c = el('section', 'card'); c.appendChild(el('strong', '', w.title));
@@ -179,6 +180,27 @@ function render() {
     b.style.marginTop = '10px'; c.appendChild(b); v.appendChild(c);
   });
   if (tab === 'past') (D.hints || []).forEach(function (h) { v.appendChild(el('div', 'note', '「' + h.text + '」在' + h.platform + '已经提过 ' + h.count + ' 次，可以考虑写进标准模板。')); });
+}
+/* 只有管理员看得到：用途不明的材料 */
+function useButtons(box, id, list) {
+  var g = el('div', 'uses');
+  list.forEach(function (x) { g.appendChild(btn(x[0], '', function () {
+    if (!confirm(x[2])) return; g.childNodes.forEach(function (n) { n.disabled = true; });
+    send('c_sort', [id, x[1]]).then(function () { toast('已改好，正在处理'); opened = ''; load(true); return send('c_check').then(function () { load(); }); }).catch(function (e) { toast(e.message, '', null, true); load(true); });
+  })); });
+  box.appendChild(g);
+}
+function unsure(v) {
+  if (!D.unsure || !D.unsure.length) return;
+  v.appendChild(el('h2', 'sec', '待确认用途（只有管理员看得到）'));
+  D.unsure.forEach(function (w) {
+    var c = el('section', 'card'), a = el('a', '', '看材料'); c.appendChild(el('strong', '', w.title));
+    c.appendChild(el('div', 'soft', w.sender + ' · ' + w.time.slice(5) + ' 发来')); c.appendChild(el('div', '', w.reason));
+    c.appendChild(el('div', 'soft', w.asked ? '已回信问发送者，还没有回答。' : '问过一次，仍不清楚。系统不会再自动追问。'));
+    a.href = w.link; a.target = '_blank'; a.rel = 'noopener'; c.appendChild(a);
+    useButtons(c, w.id, [['发内容', '发内容', '用来发视频号、公众号、Instagram？'], ['改网站', '网站修改', '用来修改网站？'], ['两个都要', '都要', '发内容，同时修改网站？'], ['不处理', '不处理', '不处理这份材料？材料仍保存在 Drive。']]);
+    v.appendChild(c);
+  });
 }
 function status(v) {
   var seen = {}, rows = [];
@@ -218,6 +240,7 @@ function from(c, p) {
   var s = p.sender; if (!s) return;
   c.appendChild(el('div', 'soft', '发送者：' + s.name + (s.email ? '（' + s.email + '）' : '')));
   if (s.time) c.appendChild(el('div', 'soft', '发送时间：' + s.time.slice(5) + (s.later ? '，' + s.later.slice(5) + ' 有补充' : '')));
+  if (s.guess) c.appendChild(el('div', 'soft', '用途是 Claude 推断的，发送者没有写明。'));
 }
 function fieldName(p, k) { return D.platforms[p.platform][k].replace(/（.*）/, ''); }
 function mine(p) { return (p.status === '待审批' || p.status === '待定') && !(p.status === '待定' && p.who === '会长' && D.role !== 'president'); }
@@ -258,6 +281,7 @@ function post(v, p) {
   var low = el('p'); low.appendChild(btn('这份不发了', 'link', function () { if (confirm('确定「' + p.title + '」的' + (kind(p) === '视频' ? '视频' : '公众号文章') + '不发了吗？')) act(p, 'drop', '不发了', [], '已标为不发'); }));
   if (D.role === 'admin') all.forEach(function (x) { low.appendChild(btn('高级：改 ' + x.platform + ' 的 prompt', 'link', function () { promptSheet(x); })); });
   v.appendChild(low);
+  if (D.role === 'admin' && p.sender && p.sender.time) useButtons(low, group(p), [['用途不对：改成修改网站', '网站修改', '改成修改网站？这条的视频和公众号稿件都会作废。']]);
   var bar = $('bar'), g = el('div'); bar.textContent = ''; bar.hidden = false;
   g.appendChild(btn('批准', 'ok', function () {
     var job = act(p, 'approve', '待发布', [], kind(p) + '已批准', function () { job.then(function () { var q = byId(p.id) || p; q.status = '待发布'; tab = 'todo'; opened = ''; act(q, 'reopen', '待审批', [], '已放回待审批').then(function () {}, function () {}); go(q.id); }, function () {}); });
@@ -348,7 +372,7 @@ function load(force) {
   if (!session) return Promise.resolve();
   return send('c_list').then(function (r) {
     if (inflight && !force) return;
-    var key = JSON.stringify([r.posts, r.working, r.dropped, r.phrases, r.role]);
+    var key = JSON.stringify([r.posts, r.working, r.dropped, r.unsure, r.phrases, r.role]);
     if (key === shown) return;
     if (!force && (sheetOpen || document.querySelector('iframe'))) return;    // 正在写字或看视频时不刷新
     D = r; shown = key; render();

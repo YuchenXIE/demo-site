@@ -18,6 +18,7 @@ h1{font-size:30px;margin:0 0 4px}
 .meta{color:#625c55;font-size:16px}
 .risk{display:inline-block;padding:2px 12px;border-radius:99px;font-size:16px;font-weight:600;background:#e4efe6;color:#1f5a2e}
 .risk.中{background:#fbeccb;color:#6f4700}.risk.高{background:#f9dcd8;color:#8c1d13}
+.orig{border:1px solid #d9d4ca;border-radius:10px;padding:12px 14px;margin:0 0 12px}.pre{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
 .review{white-space:pre-wrap;background:#f4f2ee;border-radius:10px;padding:14px 16px;margin:16px 0}
 .compare{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .compare h3{font-size:17px;margin:0 0 8px}
@@ -130,13 +131,17 @@ function render(d) {
     if (it.upload !== group) {
       group = it.upload;
       var same = d.items.filter(function (x) { return x.upload === group; }).length;
-      list.appendChild(el('h2', 'group', '同一次上传：' + it.uploadTitle + '（还有 ' + same + ' 件待决定）'));
+      list.appendChild(el('h2', 'group', '同一次提交：' + it.uploadTitle + '（还有 ' + same + ' 件待决定）'));
     }
     var c = el('section', 'card');
     c.appendChild(el('h3', 't', it.title));
     var meta = el('p', 'meta', it.id + ' · ' + from(it.sender, it.member) + '　');
     meta.appendChild(el('span', 'risk ' + it.risk, '风险：' + it.risk)); c.appendChild(meta);
+    var mail = it.sender && it.sender.time;
+    c.appendChild(el('p', 'meta', (mail ? '来源：会员发来的邮件' + (it.sender.guess ? '。用途是 Claude 推断的，发送者没有写明' : '') : '来源：会员放在 Drive 文件夹里的材料，' + (it.received || '').slice(5) + ' 审核')));
+    if (it.original) { var o = el('div', 'orig'); o.appendChild(el('strong', '', '会员原文')); o.appendChild(el('div', 'pre', it.original)); c.appendChild(o); }
     c.appendChild(el('div', 'review', 'Claude 的意见：' + it.review));
+    if (Object.keys(it.changes || {}).length) c.appendChild(el('p', 'meta', '黄色的文字是 Claude 根据会员原文拟的，不是会员写的，请对照原文。'));
     var cmp = el('div', 'compare');
     cmp.appendChild(siteView('现在的网站', d.site, curImg, d));
     cmp.appendChild(siteView('批准后的网站', d.site, it.image || curImg, d, it.changes, !!it.image));
